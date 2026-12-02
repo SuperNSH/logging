@@ -78,7 +78,7 @@ jobs:
       # Only for a crate with #[native_module]; `nsh add`, which scripts/check-nsh-add.sh uses, is in NSH 0.7.
       - name: Install NSH
         env:
-          NSH_VERSION: v0.7.1
+          NSH_VERSION: v0.8.0
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install NSH
         env:
-          NSH_VERSION: v0.7.1
+          NSH_VERSION: v0.8.0
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -194,7 +194,7 @@ jobs:
       - name: Install NSH
         if: runner.os != 'Windows'
         env:
-          NSH_VERSION: v0.7.1
+          NSH_VERSION: v0.8.0
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -203,7 +203,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          NSH_VERSION: v0.7.1
+          NSH_VERSION: v0.8.0
         run: |
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
