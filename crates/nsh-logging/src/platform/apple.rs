@@ -1,6 +1,3 @@
-//! Apple (iOS and macOS): real files under the app's Application Support directory, written
-//! through tracing-appender's non-blocking rolling writer.
-
 use std::{
     env,
     error::Error as _,
@@ -24,30 +21,19 @@ use crate::{
     options::{LoggingOptions, Rotation},
 };
 
-/// The backend's own directory under the platform's storage root, so the directory it
-/// lists and clears holds only its files.
 const DIRECTORY_NAME: &str = "nsh-logging";
-/// How long a flush waits for the worker to drain; tracing-appender's own shutdown flush
-/// waits one second, so this matches it.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
-/// How often a waiting flush rechecks the worker's progress.
 const DRAIN_POLL: Duration = Duration::from_millis(2);
 
-/// The platform's file sink: one directory, one non-blocking writer, and the deletes and
-/// the snapshot the core's caps ask for.
 pub(crate) struct NativeBackend {
     directory: PathBuf,
     state: Mutex<SinkState>,
     signal: Arc<DrainSignal>,
 }
 
-/// The writer's state. `non_blocking` hands lines to tracing-appender's worker thread and
-/// `_guard` keeps that worker draining until the backend is dropped; it is held, never read.
 struct SinkState {
     non_blocking: NonBlocking,
     _guard: WorkerGuard,
-    /// The writer's drop counter, watched by [`SinkState::send`] so a full queue fails
-    /// the write with a coded error instead of blocking or losing the line silently.
     dropped: ErrorCounter,
     appender: Arc<Mutex<RollingFileAppender>>,
     prefix: String,
@@ -56,15 +42,10 @@ struct SinkState {
     roll: u32,
     written: u64,
     max_file_size: Option<u64>,
-    /// Set when a removal deleted the writer's own file, whose open handle would then
-    /// write to a deleted inode; the next append swaps in a fresh appender.
     reopen_pending: bool,
 }
 
 impl SinkState {
-    /// Sends `bytes` without ever blocking: the lossy writer drops the line when its
-    /// bounded queue is full, and the drop counter turns that into a coded failure —
-    /// never a silent loss, and never the unblockable wait of a full-queue send.
     fn send(&mut self, bytes: &[u8]) -> Result<(), LoggingError> {
         let before = self.dropped.dropped_lines();
         self.non_blocking
@@ -78,7 +59,6 @@ impl SinkState {
 }
 
 impl NativeBackend {
-    /// Opens the directory, creating it on demand, and starts the writer.
     pub(crate) fn new(options: &LoggingOptions) -> Result<Self, LoggingError> {
         let directory = resolve(&options.directory);
         fs::create_dir_all(&directory).map_err(LoggingError::from_io)?;
@@ -95,20 +75,16 @@ impl NativeBackend {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Appends one line, rolling mid-interval when the size cap says so.
     fn append_line(&self, entry: &LogEntry) -> Result<(), LoggingError> {
         let mut state = self.lock();
         let mut line = format_line(entry);
         line.push('\n');
-        // The appender rolls by its own UTC clock; the bucket only spots the interval
-        // change so the roll counter and the byte count start the new file fresh.
         let bucket = interval_bucket(state.rotation);
         if bucket != state.bucket {
             state.bucket = bucket;
             state.roll = 0;
             state.written = 0;
         }
-        // A line longer than the cap still lands, so rolling cannot loop on one line.
         if state
             .max_file_size
             .is_some_and(|cap| state.written > 0 && state.written + line.len() as u64 > cap)
@@ -123,9 +99,6 @@ impl NativeBackend {
         Ok(())
     }
 
-    /// Enqueues a marker on the worker's queue and waits for the worker to pass it; the
-    /// queue is FIFO, so every line before the marker is in the file by then. The wait is
-    /// bounded: a stuck worker answers Timeout instead of hanging.
     fn drain(&self) -> Result<(), LoggingError> {
         let mut state = self.lock();
         let deadline = Instant::now() + DRAIN_TIMEOUT;
@@ -140,7 +113,6 @@ impl NativeBackend {
         Ok(())
     }
 
-    /// The directory's regular files in `read_dir`'s order; the core sorts them.
     fn stored_files(&self) -> Result<Vec<FileStat>, LoggingError> {
         let entries = fs::read_dir(&self.directory).map_err(LoggingError::from_io)?;
         let mut files = Vec::new();
@@ -153,16 +125,12 @@ impl NativeBackend {
             files.push(FileStat {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 size: metadata.len(),
-                // A file whose times the platform will not tell reads as oldest.
                 modified: metadata.modified().unwrap_or(UNIX_EPOCH),
             });
         }
         Ok(files)
     }
 
-    /// Removes the named files. The writer's own file may be among them, so its removal
-    /// is remembered: the next append reopens instead of writing on to a deleted file's
-    /// inode.
     fn remove_files(&self, names: &[String]) -> Result<(), LoggingError> {
         if names.is_empty() {
             return Ok(());
@@ -175,7 +143,6 @@ impl NativeBackend {
             }
             match fs::remove_file(self.directory.join(name)) {
                 Ok(()) => {}
-                // Already gone satisfies the removal.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(LoggingError::from_io(error)),
             }
@@ -206,9 +173,6 @@ impl Backend for NativeBackend {
     }
 }
 
-/// The directory the backend writes to when the app chose none: Application Support under
-/// `HOME`, which the sandbox points at the app's own container, with the per-app temporary
-/// directory the OS still names when `HOME` is unset as the fallback.
 fn resolve(directory: &str) -> PathBuf {
     if directory == LoggingOptions::default().directory {
         return root().join(DIRECTORY_NAME);
@@ -217,7 +181,6 @@ fn resolve(directory: &str) -> PathBuf {
     if chosen.is_absolute() {
         chosen.to_path_buf()
     } else {
-        // A relative choice is anchored at the app's storage, not at an undefined cwd.
         root().join(chosen)
     }
 }
@@ -229,8 +192,6 @@ fn root() -> PathBuf {
     }
 }
 
-/// Opens the writer over the directory's current interval file. `written` counts this
-/// session's bytes, so a file carried over from an earlier run rolls on new bytes alone.
 fn start(
     options: &LoggingOptions,
     directory: &Path,
@@ -242,8 +203,6 @@ fn start(
         options.rotation,
         None,
     )?));
-    // Lossy so a full queue never blocks: `send` checks the drop counter and answers a
-    // coded error for a dropped line instead of wedging a poll no timeout can preempt.
     let (non_blocking, guard) = NonBlockingBuilder::default()
         .lossy(true)
         .finish(DrainWriter {
@@ -266,8 +225,6 @@ fn start(
     })
 }
 
-/// Builds the rolling appender for the current interval. The suffix names a mid-interval
-/// size-rolled file `prefix.<date>.N`, or `prefix.N` with no rotation.
 fn build(
     directory: &Path,
     prefix: &str,
@@ -283,8 +240,6 @@ fn build(
     builder.build(directory).map_err(init_error)
 }
 
-/// Swaps in a fresh appender for `state.roll`; the worker's next line opens the new file
-/// and the old handle drops closed.
 fn reopen(state: &mut SinkState, directory: &Path) -> Result<(), LoggingError> {
     let roll = (state.roll > 0).then_some(state.roll);
     let fresh = build(directory, &state.prefix, state.rotation, roll)?;
@@ -303,14 +258,11 @@ fn file_rotation(rotation: Rotation) -> FileRotation {
     }
 }
 
-/// The builder wraps the io error that says why the file could not open; the shared
-/// mapping reads it back out.
 fn init_error(error: InitError) -> LoggingError {
     match error
         .source()
         .and_then(|source| source.downcast_ref::<io::Error>())
     {
-        // `io::Error` is not `Clone`; rebuild one carrying the kind and OS code `from_io` reads.
         Some(error) => LoggingError::from_io(match error.raw_os_error() {
             Some(code) => io::Error::from_raw_os_error(code),
             None => io::Error::from(error.kind()),
@@ -319,8 +271,6 @@ fn init_error(error: InitError) -> LoggingError {
     }
 }
 
-/// The interval's bucket number. The appender's own UTC clock names the files; this only
-/// spots boundaries, so one number per interval is enough.
 fn interval_bucket(rotation: Rotation) -> u64 {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -333,9 +283,6 @@ fn interval_bucket(rotation: Rotation) -> u64 {
     }
 }
 
-/// The writer tracing-appender's worker owns. An empty buffer is this backend's flush
-/// marker: the worker drains the queue in order, so reaching the marker means every line
-/// before it is in the file.
 struct DrainWriter {
     appender: Arc<Mutex<RollingFileAppender>>,
     signal: Arc<DrainSignal>,
@@ -352,7 +299,6 @@ impl io::Write for DrainWriter {
             .map(|()| buf.len())
     }
 
-    // std's write_all skips `write` for empty buffers, which would swallow the marker.
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
         if buf.is_empty() {
             self.signal.mark();
@@ -366,23 +312,18 @@ impl io::Write for DrainWriter {
     }
 }
 
-/// Flush agreement between the backend and the worker: the markers enqueued and the
-/// markers observed.
 #[derive(Default)]
 struct DrainSignal {
     markers: Mutex<(u64, u64)>,
 }
 
 impl DrainSignal {
-    /// The marker that rides the queue next. Only the writer's holder enqueues, so
-    /// markers cannot overtake each other.
     fn enqueue(&self) -> u64 {
         let mut markers = self.lock();
         markers.0 += 1;
         markers.0
     }
 
-    /// The worker, on an empty write: everything enqueued before now is in the file.
     fn mark(&self) {
         let mut markers = self.lock();
         markers.1 = markers.0;

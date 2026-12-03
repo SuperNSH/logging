@@ -1,6 +1,3 @@
-//! The transport seam: the fixed level names and line format, failures through
-//! `log_exception`, and the structured entries a backend receives.
-
 use std::{
     future::ready,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -11,13 +8,10 @@ use nsh_logging::{
     LoggingOptions,
 };
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; the fake never opens the directory.
 fn options() -> LoggingOptions {
     LoggingOptions::default()
 }
 
-/// A backend that keeps the entries it was given, so a test sees the structured write.
 #[derive(Clone, Default)]
 struct RecordingBackend {
     received: Arc<Mutex<Vec<LogEntry>>>,
@@ -82,8 +76,6 @@ async fn each_level_names_itself_and_the_filter_drops_lower_levels() {
         assert_eq!(line.split(' ').next().unwrap(), name);
     }
 
-    // talker's `verbose` and `critical` fold into the fixed set's ends: an unknown level
-    // cannot be spelled here, and the four order themselves from debug to error.
     assert!(Level::Debug < Level::Info);
     assert!(Level::Info < Level::Warning);
     assert!(Level::Warning < Level::Error);

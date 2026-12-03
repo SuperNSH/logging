@@ -19,12 +19,10 @@ test("tokens and personal fields are masked before anything is written", async (
     "authorization: [REDACTED]",
     "email: [REDACTED] phone: [REDACTED]",
   ]);
-  // The lines are the same redacted messages: masking happened before the write, not on read-back.
   expect(backend.lines()).toEqual(entries.map((entry) => `${entry.level} ${entry.timeMs} ${entry.message}`));
   expect(backend.lines().join("\n")).not.toContain("hunter2");
   expect(backend.lines().join("\n")).not.toContain("ada@example.com");
 
-  // The field list is the option: with it emptied, the same message passes through.
   const open = new Logging({ backend: memoryBackend(), redact: [] });
   await open.info("password: hunter2");
   expect((await open.logs())[0].message).toBe("password: hunter2");

@@ -25,8 +25,6 @@ test("each level names itself and the filter drops lower levels", async () => {
   await strict.error("kept");
   expect(strictBackend.lines().map((line) => line.split(" ")[0])).toEqual(["warning", "error"]);
 
-  // talker's `verbose` and `critical` fold into `debug` and `error`: they are not
-  // level names here, and a plain-JS caller sending one is refused.
   const plain = strict as unknown as { log(message: string, level: string): Promise<void> };
   await expect(plain.log("x", "verbose")).rejects.toMatchObject({
     code: "ERR_LOGGING_INVALID_ARGUMENT",

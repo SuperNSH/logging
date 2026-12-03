@@ -1,8 +1,5 @@
 name: Changelog Release
 
-# A new version heading in CHANGELOG.md on master is a release: this bumps the versions, tags the
-# commit, creates the GitHub release and publishes the crates. The same flow as freeoxide/gpui-query.
-# Run by hand, it finishes whatever of the newest version is missing.
 
 on:
   push:
@@ -43,7 +40,6 @@ jobs:
             2) tagged=false ;;
             *) echo "git ls-remote failed with exit $status"; exit "$status" ;;
           esac
-          # The tag is made before the crates are published, so a tag does not mean published.
           status=0
           scripts/release.sh published "$version" || status=$?
           case $status in
@@ -86,13 +82,11 @@ jobs:
           fi
           args=(--title "Release $TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag)
           case "$VERSION" in *-*) args+=(--prerelease) ;; esac
-          # README download links point at releases/latest, which stays the demo builds' release.
           if gh release view latest > /dev/null 2>&1; then args+=(--latest=false); fi
           gh release create "$TAG" "${args[@]}"
 
   publish:
     needs: release
-    # Runs while the newest version is missing from crates.io, and skips once it is there.
     if: needs.release.outputs.should_publish == 'true'
     uses: ./.github/workflows/publish.yml
     with:

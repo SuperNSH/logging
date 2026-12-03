@@ -1,11 +1,3 @@
-//! The platform backends. Each target gets one `NativeBackend`; a target with none, the web
-//! included, reports that file logs are not available.
-//!
-//! A bridge module declares `NativeBackend` with
-//! `pub(crate) fn new(&LoggingOptions) -> Result<Self, LoggingError>` — which opens the
-//! directory and starts the writer — and implements [`Backend`], mapping filesystem errors
-//! through `LoggingError::from_io`.
-
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -53,15 +45,10 @@ use web::NativeBackend;
 #[cfg(target_os = "windows")]
 use windows::NativeBackend;
 
-/// The backend of the target this build runs on.
 pub(crate) fn default_backend(options: &LoggingOptions) -> Result<Arc<dyn Backend>, LoggingError> {
     Ok(Arc::new(NativeBackend::new(options)?))
 }
 
-/// The backend of a target with no file sink: nothing opens, and every storage call
-/// answers `NotAvailable` — the web and the unsupported targets share this one answer.
-// Constructed only through those targets' aliases; a native target builds it for the
-// test below alone, so the dead-code lint is quieted exactly there.
 #[cfg_attr(
     any(
         target_vendor = "apple",
@@ -83,7 +70,6 @@ pub(crate) struct NoFileSink;
     allow(dead_code)
 )]
 impl NoFileSink {
-    /// Nothing to open, so construction always succeeds.
     pub(crate) fn new(_options: &LoggingOptions) -> Result<Self, LoggingError> {
         Ok(Self)
     }
@@ -107,7 +93,6 @@ impl Backend for NoFileSink {
     }
 }
 
-/// The one answer a target without a file sink has: file logs are not available here.
 #[cfg_attr(
     any(
         target_vendor = "apple",

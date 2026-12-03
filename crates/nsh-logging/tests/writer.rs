@@ -1,6 +1,3 @@
-//! The write path's promises: one write at a time, each resolving exactly once, a deadline
-//! that frees a stuck write, and a drain when the last owner goes.
-
 use std::{
     sync::{
         Arc,
@@ -15,13 +12,10 @@ use nsh_logging::{
 };
 use tokio::sync::Notify;
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; the fake never opens the directory.
 fn options() -> LoggingOptions {
     LoggingOptions::default()
 }
 
-/// Yields until `ready` holds, so a spawned write has reached the backend.
 async fn settle(ready: impl Fn() -> bool) {
     for _ in 0..1000 {
         if ready() {
@@ -32,8 +26,6 @@ async fn settle(ready: impl Fn() -> bool) {
     panic!("the write never reached the backend");
 }
 
-/// A file service that is stuck: appends park until released, as a writer wedged behind a
-/// full queue would be. Everything else answers through the fake.
 #[derive(Clone)]
 struct StuckBackend {
     inner: FakeBackend,
@@ -99,8 +91,6 @@ impl Backend for StuckBackend {
     }
 }
 
-/// An append that yields mid-flight, counting how many are in flight at once: without the
-/// core's gate, concurrent writers would overlap inside the backend.
 #[derive(Clone, Default)]
 struct ProbingBackend {
     inner: FakeBackend,
@@ -171,7 +161,6 @@ async fn dropping_the_guard_flushes_every_buffered_write() {
         "a remaining owner keeps the writer open"
     );
 
-    // The last owner's drop polls the flush once: every buffered line has been handed over.
     drop(keeper);
     assert_eq!(backend.flushes(), 1);
     assert_eq!(backend.lines().len(), 3);
@@ -235,7 +224,6 @@ async fn a_write_past_its_deadline_resolves_with_the_timeout_code() {
         "the timed-out write recorded nothing"
     );
 
-    // The deadline freed the queue: the write behind a stuck one is not hostage to it.
     backend.release();
     logger.info("after the deadline").await.unwrap();
     assert_eq!(backend.lines().len(), 1);
@@ -257,7 +245,6 @@ async fn cancel_resolves_the_pending_write_exactly_once_as_cancelled() {
         "a cancelled write records nothing"
     );
 
-    // One answer, no retry: the next write is the only one that lands.
     logger.info("after the cancel").await.unwrap();
     assert_eq!(backend.appends(), 1);
     assert_eq!(backend.lines().len(), 1);

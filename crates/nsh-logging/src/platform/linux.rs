@@ -1,9 +1,3 @@
-//! Linux: `tracing-appender`'s non-blocking writer over `std::fs`, in the user's data
-//! directory as the XDG Base Directory spec resolves it.
-//!
-//! An empty `directory` option resolves to `$XDG_DATA_HOME/nsh-logging/logs`, falling back
-//! to `$HOME/.local/share/nsh-logging/logs` — never a path with a user name spelled in.
-
 use std::{
     env,
     error::Error as _,
@@ -32,23 +26,15 @@ const SECS_PER_MINUTE: i64 = 60;
 const SECS_PER_HOUR: i64 = 60 * SECS_PER_MINUTE;
 const SECS_PER_DAY: i64 = 24 * SECS_PER_HOUR;
 
-/// The appender's handle plus the guard whose drop asks the worker to drain, within
-/// tracing-appender's own timers; the drain itself is verified in `drain`.
 struct WriterPair {
     writer: NonBlocking,
     _guard: WorkerGuard,
 }
 
-/// The live writer, or `None` once a flush or a roll drained it; the next append restarts it.
 struct WriterState {
     pair: Option<WriterPair>,
-    /// The bytes in the interval file the writer has open, queued lines included. A time
-    /// roll inside the appender can only leave this higher than the file, never lower.
     written: u64,
-    /// Bytes that must be on disk for a drain to succeed: the directory's total at start,
-    /// plus every accepted line, minus every deleted file's size.
     handed: u64,
-    /// The interval file those bytes belong to.
     file_name: String,
 }
 
@@ -61,8 +47,6 @@ pub(crate) struct NativeBackend {
 }
 
 impl NativeBackend {
-    /// Opens the directory (the platform default when the option is empty) and starts the
-    /// non-blocking writer.
     pub(crate) fn new(options: &LoggingOptions) -> Result<Self, LoggingError> {
         let directory = resolve_directory(options)?;
         fs::create_dir_all(&directory).map_err(LoggingError::from_io)?;
@@ -80,21 +64,15 @@ impl NativeBackend {
         };
         let mut state = backend.lock();
         backend.start_writer(&mut state)?;
-        // What the directory already holds is owed from the start, so the first drain is
-        // judged against the files earlier runs left too.
         state.handed = backend.bytes_on_disk()?;
-        // The guard borrows the backend, so it is released before the backend moves out.
         drop(state);
         Ok(backend)
     }
 
     fn lock(&self) -> MutexGuard<'_, WriterState> {
-        // A panic elsewhere cannot leave logging unusable; the guarded state is plain data.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a writer over the current interval file. The appender appends, so the size
-    /// cap counts what earlier runs left in that file too.
     fn start_writer(&self, state: &mut WriterState) -> Result<(), LoggingError> {
         let file_name = interval_file_name(self.rotation, &self.prefix);
         let written = match fs::metadata(self.directory.join(&file_name)) {
@@ -107,8 +85,6 @@ impl NativeBackend {
             .filename_prefix(&self.prefix)
             .build(&self.directory)
             .map_err(init_error)?;
-        // Lossy at the channel: a full buffer drops this one line where a blocking send
-        // would hang the caller; append_line turns the counted drop into a coded failure.
         let (writer, guard) = NonBlockingBuilder::default()
             .lossy(true)
             .thread_name("nsh-logging")
@@ -122,9 +98,6 @@ impl NativeBackend {
         Ok(())
     }
 
-    /// Moves the full interval file aside and starts a fresh one. The pair drops first so
-    /// the worker drains within its timers before the rename; if it cannot, its open
-    /// handle follows the renamed file and the late lines still land there.
     fn roll_on_size(&self, state: &mut WriterState) -> Result<(), LoggingError> {
         state.pair = None;
         let from = self.directory.join(&state.file_name);
@@ -133,14 +106,12 @@ impl NativeBackend {
                 let aside = first_free_name(&self.directory, &state.file_name)?;
                 fs::rename(&from, self.directory.join(aside)).map_err(LoggingError::from_io)?;
             }
-            // The caps already deleted the file; the new writer recreates it.
             Ok(false) => {}
             Err(error) => return Err(LoggingError::from_io(error)),
         }
         self.start_writer(state)
     }
 
-    /// Appends the entry's fixed-format line to the current interval file.
     fn append_line(&self, entry: &LogEntry) -> Result<(), LoggingError> {
         let mut state = self.lock();
         if state.pair.is_none() {
@@ -151,12 +122,8 @@ impl NativeBackend {
         }
         let line = format!("{}\n", format_line(entry));
         let Some(pair) = state.pair.as_mut() else {
-            // Every branch above leaves a live pair; this only satisfies the type.
             return Err(LoggingError::new(ErrorKind::Backend));
         };
-        // The state mutex makes this backend the channel's only sender, so the counter's
-        // rise across this write is this line's fate: a full buffer or a dead worker
-        // drops the line and fails the append instead of blocking the caller forever.
         let dropped = pair.writer.error_counter().dropped_lines();
         pair.writer
             .write_all(line.as_bytes())
@@ -169,10 +136,6 @@ impl NativeBackend {
         Ok(())
     }
 
-    /// Drains the writer. Dropping the pair disconnects the channel, and a worker drains
-    /// a disconnecting channel before it exits; the guard's own timers bound that wait at
-    /// 1.1 seconds and the thread is never joined. The drain is then verified against the
-    /// directory: bytes still missing fail with the timeout code, never a false success.
     fn drain(&self) -> Result<(), LoggingError> {
         let mut state = self.lock();
         state.pair = None;
@@ -183,19 +146,16 @@ impl NativeBackend {
         }
     }
 
-    /// The directory's total file size — what a drain is verified against.
     fn bytes_on_disk(&self) -> Result<u64, LoggingError> {
         Ok(self.list_files()?.iter().map(|file| file.size).sum())
     }
 
-    /// The directory's files: every plain file, by name, size and last modification.
     fn list_files(&self) -> Result<Vec<FileStat>, LoggingError> {
         let mut files = Vec::new();
         for entry in fs::read_dir(&self.directory).map_err(LoggingError::from_io)? {
             let entry = entry.map_err(LoggingError::from_io)?;
             let file_name = entry.file_name();
             let Some(name) = file_name.to_str() else {
-                // Not a name this backend writes; not one of its files either.
                 continue;
             };
             let metadata = entry.metadata().map_err(LoggingError::from_io)?;
@@ -211,8 +171,6 @@ impl NativeBackend {
         Ok(files)
     }
 
-    /// Deletes the named files, draining a pending batch first: deleted while still
-    /// queued, its bytes would land in no file and no later flush could ever succeed.
     fn remove_files(&self, names: &[String]) -> Result<(), LoggingError> {
         let mut state = self.lock();
         if state.handed > self.bytes_on_disk()? {
@@ -224,8 +182,6 @@ impl NativeBackend {
         Ok(())
     }
 
-    /// Deletes one named file, treating a file already gone as deleted. The bytes leave
-    /// `handed` with the file, keeping the drain check truthful.
     fn remove_one(&self, state: &mut WriterState, name: &str) -> Result<(), LoggingError> {
         confined_name(name)?;
         let path = self.directory.join(name);
@@ -262,7 +218,6 @@ impl Backend for NativeBackend {
     }
 }
 
-/// The directory the options name, or the platform default when they name none.
 fn resolve_directory(options: &LoggingOptions) -> Result<PathBuf, LoggingError> {
     if !options.directory.trim().is_empty() {
         return Ok(PathBuf::from(&options.directory));
@@ -273,8 +228,6 @@ fn resolve_directory(options: &LoggingOptions) -> Result<PathBuf, LoggingError> 
     )
 }
 
-/// `$XDG_DATA_HOME/nsh-logging/logs`, or `$HOME/.local/share/nsh-logging/logs`. The
-/// specification allows an absolute `XDG_DATA_HOME` only, so a relative one is ignored.
 fn logs_dir(xdg_data_home: Option<&OsStr>, home: Option<&OsStr>) -> Result<PathBuf, LoggingError> {
     let data_home = match xdg_data_home
         .filter(|xdg| !xdg.is_empty())
@@ -293,13 +246,11 @@ fn logs_dir(xdg_data_home: Option<&OsStr>, home: Option<&OsStr>) -> Result<PathB
     Ok(data_home.join("nsh-logging").join("logs"))
 }
 
-/// The builder's error carries the io error that caused it; that error keeps its kind.
 fn init_error(error: InitError) -> LoggingError {
     match error
         .source()
         .and_then(|source| source.downcast_ref::<io::Error>())
     {
-        // `io::Error` is not `Clone`; rebuild one carrying the kind and OS code `from_io` reads.
         Some(error) => LoggingError::from_io(match error.raw_os_error() {
             Some(code) => io::Error::from_raw_os_error(code),
             None => io::Error::from(error.kind()),
@@ -317,21 +268,16 @@ fn file_rotation(rotation: Rotation) -> FileRotation {
     }
 }
 
-/// The name of the interval file a writer opens now.
 fn interval_file_name(rotation: Rotation, prefix: &str) -> String {
     file_name_at(rotation, prefix, unix_seconds())
 }
 
-/// Seconds since the epoch; a clock set before 1970 reads as the epoch, like `now_ms`. The
-/// cast saturates, so a clock far past 1970 cannot wrap either.
 fn unix_seconds() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |passed| passed.as_secs() as i64)
 }
 
-/// The naming rule: the prefix, a dot, then the UTC date rounded down to the rotation's
-/// interval — the exact spelling `tracing-appender` writes, which also uses UTC.
 fn file_name_at(rotation: Rotation, prefix: &str, secs: i64) -> String {
     let (year, month, day) = civil_from_days(secs.div_euclid(SECS_PER_DAY));
     match rotation {
@@ -355,8 +301,6 @@ fn file_name_at(rotation: Rotation, prefix: &str, secs: i64) -> String {
     }
 }
 
-/// The civil date of a day count since 1970-01-01, Howard Hinnant's algorithm: the proleptic
-/// Gregorian calendar the `time` crate names `tracing-appender`'s files by, leap days included.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
     let era = if shifted >= 0 {
@@ -383,7 +327,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     )
 }
 
-/// `{name}.{index}` for the first index no file in the directory holds.
 fn first_free_name(directory: &Path, name: &str) -> Result<String, LoggingError> {
     for index in 1..=u64::MAX {
         let candidate = format!("{name}.{index}");
@@ -393,12 +336,9 @@ fn first_free_name(directory: &Path, name: &str) -> Result<String, LoggingError>
             Err(error) => return Err(LoggingError::from_io(error)),
         }
     }
-    // No directory holds u64-many files; this resolves rather than panics if one could.
     Err(LoggingError::new(ErrorKind::Backend))
 }
 
-/// Names come from this backend's own listing; this keeps a name from pointing a delete
-/// outside the log directory.
 fn confined_name(name: &str) -> Result<(), LoggingError> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
         return Err(LoggingError::new(ErrorKind::InvalidArgument));
@@ -438,7 +378,6 @@ mod tests {
             file_name_at(Rotation::Daily, "log", 951_782_400),
             "log.2000-02-29"
         );
-        // 2100 is not a leap year: the day after its February 28 is March 1.
         assert_eq!(
             file_name_at(Rotation::Daily, "log", 4_107_456_000),
             "log.2100-02-28"
@@ -474,7 +413,6 @@ mod tests {
     fn without_a_home_the_default_directory_is_refused() {
         let refused = logs_dir(None, None).unwrap_err();
         assert_eq!(refused.code(), "ERR_LOGGING_INVALID_ARGUMENT");
-        // An absolute XDG_DATA_HOME needs no home to resolve against.
         let directory = logs_dir(Some(OsStr::new("/data")), None).unwrap();
         assert_eq!(directory, PathBuf::from("/data/nsh-logging/logs"));
     }
@@ -511,7 +449,6 @@ mod tests {
         assert_eq!(files[0].name, interval_file_name(Rotation::Daily, "log"));
         let written = fs::read_to_string(directory.join(&files[0].name)).unwrap();
         assert_eq!(written, "debug 0 drained\n");
-        // Deletion updates what a drain is judged against, so draining still succeeds.
         backend.remove_files(&[files[0].name.clone()]).unwrap();
         assert!(backend.list_files().unwrap().is_empty());
         backend.drain().unwrap();

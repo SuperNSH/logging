@@ -1,7 +1,5 @@
 name: Publish crates (Manual)
 
-# Publishes nsh-logging to crates.io from an existing tag. changelog-release.yml calls it; by hand it recovers
-# a version that failed halfway: a rerun uploads only what crates.io does not have.
 
 on:
   workflow_call:
@@ -15,7 +13,6 @@ on:
         description: "Existing tag, such as v0.1.0"
         required: true
 
-# One publish at a time; never cancelled halfway.
 concurrency:
   group: publish
   cancel-in-progress: false

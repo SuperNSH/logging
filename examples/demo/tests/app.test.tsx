@@ -1,6 +1,3 @@
-// The demo's flows, with the steps a user takes: the four levels and the
-// exception in the history, redaction, the warning-level filter, clean, the
-// file logger, and the code an invalid option makes every write answer with.
 import { expect, open, test } from "nsh/test";
 
 test("every level lands in the history, the newest on top", async () => {

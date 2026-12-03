@@ -7,7 +7,6 @@ import {
   type LoggingBackend,
 } from "../src";
 
-/** The interval's file name, as tracing-appender's UTC clock writes it: `prefix.YYYY-MM-DD-HH-mm`. */
 function minuteStamp(prefix: string, timeMs: number): string {
   const part = (value: number): string => String(value).padStart(2, "0");
   const utc = new Date(timeMs);
@@ -16,10 +15,6 @@ function minuteStamp(prefix: string, timeMs: number): string {
   )}-${part(utc.getUTCHours())}-${part(utc.getUTCMinutes())}`;
 }
 
-/**
- * The file naming both platform families share: a line lands in the UTC interval's
- * `prefix.YYYY-MM-DD-HH-mm` file. The clock is injected, so tests cross boundaries.
- */
 abstract class IntervalWriter implements LoggingBackend {
   protected readonly stored = new Map<string, { size: number; timeMs: number; lines: string[] }>();
   protected base = "";
@@ -42,13 +37,10 @@ abstract class IntervalWriter implements LoggingBackend {
     this.written += line.length;
   };
 
-  /** What a new interval resets; only the predictive family resets anything. */
   protected on_interval(): void {}
 
-  /** Adds one line to the file it belongs in, rolling first when the family's rule says so. */
   protected abstract place(line: string): void;
 
-  /** The named file, or a fresh one under this clock, for the caller to fill and set back. */
   protected take(name: string): { size: number; timeMs: number; lines: string[] } {
     return this.stored.get(name) ?? { size: 0, timeMs: this.clock(), lines: [] };
   }
@@ -64,7 +56,6 @@ abstract class IntervalWriter implements LoggingBackend {
       modifiedMs: file.timeMs,
     }));
 
-  /** The rolled files, in the order this writer created them. */
   names(): string[] {
     return Array.from(this.stored.keys());
   }
@@ -74,10 +65,6 @@ abstract class IntervalWriter implements LoggingBackend {
   }
 }
 
-/**
- * The apple/android rule: the write that would outgrow the cap rolls first, the live
- * file carries its `name.N` suffix, and a new interval resets the counters.
- */
 class PredictiveRollWriter extends IntervalWriter {
   private roll = 0;
 
@@ -87,7 +74,6 @@ class PredictiveRollWriter extends IntervalWriter {
   }
 
   protected place(line: string): void {
-    // A line longer than the cap still lands, so rolling cannot loop on one line.
     if (this.maxBytes !== undefined && this.written > 0 && this.written + line.length > this.maxBytes) {
       this.roll += 1;
       this.written = 0;
@@ -100,10 +86,6 @@ class PredictiveRollWriter extends IntervalWriter {
   }
 }
 
-/**
- * The linux/windows rule: once the interval file is at the cap, the full file is
- * renamed aside to the first free `name.N`; a time roll alone resets no counter.
- */
 class RenameAsideRollWriter extends IntervalWriter {
   protected place(line: string): void {
     if (this.maxBytes !== undefined && this.written >= this.maxBytes && this.stored.has(this.base)) {
@@ -152,7 +134,6 @@ test("rotation alone bounds nothing until caps are set", async () => {
 
   expect(backend.removed()).toEqual([]);
   expect(backend.removes()).toBe(0);
-  // With no caps the directory is not even read: nothing decides what goes.
   expect(backend.filesReads()).toBe(0);
   expect(await logger.logs()).toHaveLength(1);
 });
@@ -160,12 +141,9 @@ test("rotation alone bounds nothing until caps are set", async () => {
 test("size cap rolls a file mid interval", async () => {
   const fixed = Date.UTC(2026, 10, 9, 12, 30, 5);
   const base = minuteStamp("log", fixed);
-  // Each line is 25-26 bytes ("info " + the 13-digit stamp + " " + message + "\n").
-  // The stored lines keep their trailing newline, as the writer writes them; words() strips it.
   const words = (writer: IntervalWriter, name: string): string =>
     writer.linesOf(name).map((line) => line.replace(/\n$/, "").split(" ").slice(2).join(" ")).join(" | ");
 
-  // apple/android: each write that would outgrow the cap starts a fresh `name.N`.
   const predictive = new PredictiveRollWriter("log", () => fixed, 45);
   const predictiveLogger = new Logging({ backend: predictive, rotation: "minutely", maxFileSizeBytes: 45 });
   await predictiveLogger.info("first");
@@ -176,8 +154,6 @@ test("size cap rolls a file mid interval", async () => {
   expect(words(predictive, `${base}.1`)).toBe("second");
   expect(words(predictive, `${base}.2`)).toBe("third");
 
-  // linux/windows: the file reaches the cap whole, then is renamed aside; the new
-  // line restarts the plain interval name.
   const aside = new RenameAsideRollWriter("log", () => fixed, 45);
   const asideLogger = new Logging({ backend: aside, rotation: "minutely", maxFileSizeBytes: 45 });
   await asideLogger.info("first");

@@ -13,8 +13,6 @@ test("invalid options are refused with the invalid argument code", async () => {
   for (const options of refused) {
     const backend = memoryBackend();
     const logger = new Logging({ backend, ...options });
-    // The constructor cannot answer async; every call rejects instead, and nothing
-    // reaches the backend.
     await expect(logger.log("no", "info")).rejects.toMatchObject({
       code: "ERR_LOGGING_INVALID_ARGUMENT",
     });
@@ -30,7 +28,6 @@ test("a higher construction level drops lower writes", async () => {
   const backend = memoryBackend();
   const logger = new Logging({ backend, level: "error" });
 
-  // Dropped writes resolve: the filter is not an error, and the backend sees nothing.
   expect(await logger.debug("quiet")).toBeUndefined();
   expect(await logger.info("quiet")).toBeUndefined();
   expect(await logger.warning("quiet")).toBeUndefined();

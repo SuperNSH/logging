@@ -1,6 +1,3 @@
-//! Time and size rotation through a scripted writer: the roll rules the platform backends
-//! follow, with the clock injected so a boundary falls exactly where the test puts it.
-
 use std::{
     future::ready,
     sync::{
@@ -19,13 +16,10 @@ const SECS_PER_MINUTE: i64 = 60;
 const SECS_PER_HOUR: i64 = 60 * SECS_PER_MINUTE;
 const SECS_PER_DAY: i64 = 24 * SECS_PER_HOUR;
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; the fake never opens the directory.
 fn options() -> LoggingOptions {
     LoggingOptions::default()
 }
 
-/// One file the writer rolled: its name, its bytes, the instant it was created, its lines.
 struct Rolled {
     name: String,
     size: u64,
@@ -33,9 +27,6 @@ struct Rolled {
     lines: Vec<String>,
 }
 
-/// Which side of the size rule a platform family takes when a file outgrows the cap
-/// mid-interval: apple and android roll ahead into a suffixed file; linux and windows
-/// rename the full file aside and restart the plain name.
 #[derive(Clone, Copy)]
 enum Family {
     Predictive,
@@ -50,8 +41,6 @@ struct WriterState {
     roll: u32,
 }
 
-/// The scripted writer: the roll rules of the platform backends over a file map, with the
-/// clock injected (`now_ms`, epoch milliseconds) so a test decides when an interval passes.
 #[derive(Clone)]
 struct IntervalWriter {
     state: Arc<Mutex<WriterState>>,
@@ -87,7 +76,6 @@ impl IntervalWriter {
     fn append_line(&self, entry: &LogEntry) {
         let now_ms = self.now_ms.load(SeqCst);
         let mut state = self.lock();
-        // Clocks run past 1970 here; the cast mirrors the crate's own naming code.
         let base = file_name_at(self.rotation, self.prefix, (now_ms / 1000) as i64);
         if base != state.base {
             state.base = base;
@@ -107,7 +95,6 @@ impl IntervalWriter {
         state.written += line.len() as u64;
     }
 
-    /// The rolled files' names, in the order this writer created them.
     fn names(&self) -> Vec<String> {
         self.lock()
             .files
@@ -125,7 +112,6 @@ impl IntervalWriter {
             .unwrap_or_default()
     }
 
-    /// One file's messages: the fixed format's first two fields dropped.
     fn words_of(&self, name: &str) -> Vec<String> {
         self.lines_of(name)
             .iter()
@@ -167,8 +153,6 @@ impl Backend for IntervalWriter {
     }
 }
 
-/// The apple and android rule: the write that would outgrow the cap starts a fresh
-/// `base.N` file, which carries its suffix from its first line on.
 fn place_predictive(state: &mut WriterState, line: &str, now_ms: u64, max_bytes: Option<u64>) {
     if max_bytes.is_some_and(|cap| state.written > 0 && state.written + line.len() as u64 > cap) {
         state.roll += 1;
@@ -182,8 +166,6 @@ fn place_predictive(state: &mut WriterState, line: &str, now_ms: u64, max_bytes:
     place(&mut state.files, &name, line, now_ms);
 }
 
-/// The linux and windows rule: once the interval file is at the cap, the full file is
-/// renamed aside to the first free `base.N` and the write restarts the plain name.
 fn place_aside(state: &mut WriterState, line: &str, now_ms: u64, max_bytes: Option<u64>) {
     let at_cap = max_bytes.is_some_and(|cap| state.written >= cap);
     if at_cap && state.files.iter().any(|file| file.name == state.base) {
@@ -205,7 +187,6 @@ fn place_aside(state: &mut WriterState, line: &str, now_ms: u64, max_bytes: Opti
     place(&mut state.files, &base, line, now_ms);
 }
 
-/// Adds one line to the named file, creating it with this instant when it is new.
 fn place(files: &mut Vec<Rolled>, name: &str, line: &str, now_ms: u64) {
     if let Some(file) = files.iter_mut().find(|file| file.name == name) {
         file.lines.push(line.to_owned());
@@ -220,8 +201,6 @@ fn place(files: &mut Vec<Rolled>, name: &str, line: &str, now_ms: u64) {
     }
 }
 
-/// The naming rule both families share, as tracing-appender spells it: the prefix, a dot,
-/// then the UTC date rounded down to the rotation's interval.
 fn file_name_at(rotation: Rotation, prefix: &str, secs: i64) -> String {
     let (year, month, day) = civil_from_days(secs.div_euclid(SECS_PER_DAY));
     match rotation {
@@ -245,8 +224,6 @@ fn file_name_at(rotation: Rotation, prefix: &str, secs: i64) -> String {
     }
 }
 
-/// The civil date of a day count since 1970-01-01, Howard Hinnant's algorithm: the
-/// proleptic Gregorian calendar tracing-appender's UTC clock names files by.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
     let era = if shifted >= 0 {
@@ -273,7 +250,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     )
 }
 
-/// A stored file, as the directory snapshot answers it.
 fn rolled(name: &str, size: u64, modified_ms: u64) -> FileStat {
     FileStat {
         name: name.to_owned(),
@@ -284,7 +260,6 @@ fn rolled(name: &str, size: u64, modified_ms: u64) -> FileStat {
 
 #[tokio::test]
 async fn time_rotation_rolls_to_a_new_file_at_the_interval() {
-    // 2020-02-29T13:05:05Z: the leap-day instant the crate's own naming tests spell.
     let now = Arc::new(AtomicU64::new(1_582_981_505_000));
     let writer = IntervalWriter::new(
         "log",
@@ -336,15 +311,12 @@ async fn rotation_alone_bounds_nothing_until_caps_are_set() {
 
     assert!(backend.removed().is_empty());
     assert_eq!(backend.removes(), 0);
-    // With no caps the directory is not even read: nothing decides what goes.
     assert_eq!(backend.files_reads(), 0);
     assert_eq!(logger.logs().await.unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn size_cap_rolls_a_file_mid_interval() {
-    // Fixed at 2020-02-29T13:05:05Z. The entry stamps are the real clock's — 13 digits
-    // this decade — so each line is 25 or 26 bytes and a 45-byte cap rolls on the second.
     let fixed: u64 = 1_582_981_505_000;
     let base = file_name_at(Rotation::Minutely, "log", (fixed / 1000) as i64);
     let mut options = options();

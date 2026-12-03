@@ -1,7 +1,3 @@
-//! The platform path itself: `Logging::new` over the target's own backend, real files in
-//! a real directory. The scripted-writer tests prove the rules; these prove the plumbing
-//! — construction, the exit flush and both size-roll families on the writers that ship.
-
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -9,16 +5,12 @@ use std::{
 
 use nsh_logging::{Level, Logging, LoggingOptions, Rotation};
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; each test points it at its own directory.
 fn options(directory: &Path) -> LoggingOptions {
     let mut options = LoggingOptions::default();
     options.directory = directory.to_string_lossy().into_owned();
     options
 }
 
-/// A per-test directory (test name + process id, so parallel runs never collide), empty
-/// before the test starts and removed again when it ends — even when an assert fails.
 struct DirectoryGuard(PathBuf);
 
 impl DirectoryGuard {
@@ -39,7 +31,6 @@ impl Drop for DirectoryGuard {
     }
 }
 
-/// The directory's file names, sorted, so an assertion sees one order.
 fn file_names(directory: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(directory)
         .unwrap()
@@ -49,7 +40,6 @@ fn file_names(directory: &Path) -> Vec<String> {
     names
 }
 
-/// The named file's lines, without the newline.
 fn lines_of(directory: &Path, name: &str) -> Vec<String> {
     fs::read_to_string(directory.join(name))
         .unwrap()
@@ -58,7 +48,6 @@ fn lines_of(directory: &Path, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// One file's messages: the fixed format's level and timestamp fields dropped.
 fn messages_of(directory: &Path, name: &str) -> Vec<String> {
     lines_of(directory, name)
         .iter()
@@ -117,7 +106,6 @@ async fn dropping_the_logger_flushes_the_real_writer() {
     for message in messages {
         logger.info(message).await.unwrap();
     }
-    // No flush call: the lines must reach the disk through the drop alone.
     drop(logger);
 
     let all_lines: Vec<String> = file_names(directory.path())
@@ -132,9 +120,6 @@ async fn dropping_the_logger_flushes_the_real_writer() {
     }
 }
 
-/// The size cap rolls mid-interval by the platform family's rule on the writer that
-/// ships: apple rolls ahead into `prefix.N`; linux and windows rename the full file
-/// aside and restart the plain name. Never rotation keeps the names date-free.
 #[tokio::test]
 #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "windows"))]
 async fn the_real_size_cap_rolls_mid_interval() {
@@ -144,9 +129,6 @@ async fn the_real_size_cap_rolls_mid_interval() {
     options.max_file_size_bytes = Some(50);
     let logger = Logging::new(&options).await.unwrap();
 
-    // A line is 24 bytes this decade — "info ", a 13-digit stamp, a space, a 4-character
-    // message, a newline — so a 50-byte cap holds two lines and the third rolls.
-    // The rows differ in length between the families, so the expected set is a Vec.
     #[cfg(target_vendor = "apple")]
     let expected: Vec<(&str, Vec<&str>)> = vec![
         ("log", vec!["m-01", "m-02"]),
@@ -160,8 +142,6 @@ async fn the_real_size_cap_rolls_mid_interval() {
         ("log.2", vec!["m-04", "m-05", "m-06"]),
     ];
 
-    // A flush between writes puts the previous line in its file before the next roll
-    // decision, so the distribution is deterministic despite the async worker.
     let writes: usize = expected.iter().map(|(_, lines)| lines.len()).sum();
     for index in 1..=writes {
         logger.info(&format!("m-{index:02}")).await.unwrap();

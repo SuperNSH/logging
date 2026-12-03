@@ -1,9 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Logging, LoggingError, memoryBackend } from "./src";
 
-/** The platform's log files, through the Rust crate's writer. */
 const files = new Logging();
-/** A logger into memory, so the surface also runs where no file sink exists. */
 const memory = new Logging({ backend: memoryBackend() });
 
 const message = signal("nothing yet");

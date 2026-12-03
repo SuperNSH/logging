@@ -1,4 +1,3 @@
-/** The codes a logging rejection carries. Apps match on `code`. */
 export type LoggingErrorCode =
   | "ERR_LOGGING_NOT_AVAILABLE"
   | "ERR_LOGGING_INVALID_ARGUMENT"
@@ -9,7 +8,6 @@ export type LoggingErrorCode =
   | "ERR_LOGGING_NOT_FOUND"
   | "ERR_LOGGING_BACKEND";
 
-/** Same wording as the Rust crate's messages. None holds the reason text. */
 const MESSAGES: Record<LoggingErrorCode, string> = {
   ERR_LOGGING_NOT_AVAILABLE: "File logs are not available on this target.",
   ERR_LOGGING_INVALID_ARGUMENT:
@@ -24,7 +22,6 @@ const MESSAGES: Record<LoggingErrorCode, string> = {
 
 const KNOWN = new Set<string>(Object.keys(MESSAGES));
 
-/** A rejection of the logging API. `code` is the stable name; the message says what to do. */
 export class LoggingError extends Error {
   readonly code: LoggingErrorCode;
 
@@ -35,16 +32,10 @@ export class LoggingError extends Error {
   }
 }
 
-/** The error for a known code. */
 export function loggingError(code: LoggingErrorCode): LoggingError {
   return new LoggingError(code);
 }
 
-/**
- * Turns whatever the native side or a host threw into a coded `LoggingError`. A host's
- * rejection carries `ERR_NSH_HOST_ERROR`, and its message starts with the code, as
- * `ERR_LOGGING_CANCELLED: text`. Anything unknown is a backend failure.
- */
 export function asLoggingError(error: unknown): LoggingError {
   if (error instanceof LoggingError) return error;
   const raw = (error ?? {}) as { code?: unknown; message?: unknown };

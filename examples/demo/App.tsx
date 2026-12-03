@@ -1,39 +1,28 @@
 import { mount, signal, Text, View } from "nsh";
 import { type Level, type LogEntry, Logging, LoggingError, memoryBackend } from "../../packages/nsh-logging/src";
 
-/** A logger into memory, so the surface also runs where no file sink exists. */
 const memory = new Logging({ backend: memoryBackend() });
-/** Built with level warning: a write below it is dropped, not an error. */
 const filtered = new Logging({ backend: memoryBackend(), level: "warning" });
-/** The platform's log files, through the Rust crate's writer. */
 const files = new Logging();
-/** Built with a zero timeout: the constructor cannot answer async, so every call rejects. */
 const invalid = new Logging({ backend: memoryBackend(), writeTimeoutMs: 0 });
 
-/** The memory logger's history, newest on top. */
 const entries = signal<LogEntry[]>([]);
-/** What the last write through the warning-level logger did. */
 const filterStatus = signal("nothing written yet");
-/** The file logger's last answer: a count, or the error's code. */
 const fileStatus = signal("nothing written yet");
-/** What the zero-timeout logger answered: always a code, never a write. */
 const invalidStatus = signal("nothing written yet");
 
 function codeOf(error: unknown): string {
   return error instanceof LoggingError ? error.code : "unknown error";
 }
 
-/** Reads the history back and puts the newest entry on top. */
 async function refresh(): Promise<void> {
   entries.set((await memory.logs()).reverse());
 }
 
-/** Writes one line at `level`, then reads the history back. */
 function write(level: Level, message: string): void {
   memory.log(message, level).then(refresh);
 }
 
-/** Throws on purpose, and records the failure and its stack as logException takes them. */
 function writeException(): void {
   try {
     throw new Error("the demo threw on purpose");
@@ -43,7 +32,6 @@ function writeException(): void {
   }
 }
 
-/** Writes through the warning-level logger, and says whether the filter kept the line. */
 async function writeFiltered(level: "debug" | "warning"): Promise<void> {
   const before = (await filtered.logs()).length;
   await filtered.log(`the ${level} line`, level);
@@ -51,7 +39,6 @@ async function writeFiltered(level: "debug" | "warning"): Promise<void> {
   filterStatus.set(after > before ? `kept: ${after} entries` : "debug dropped by the warning filter");
 }
 
-/** Writes through the Rust crate's files, and reports the count or the error's code. */
 async function writeFile(): Promise<void> {
   try {
     await files.info("written through the Rust crate");
@@ -62,7 +49,6 @@ async function writeFile(): Promise<void> {
   }
 }
 
-/** Drains the file writer, and reports it or the error's code. */
 async function flushFiles(): Promise<void> {
   try {
     await files.flush();
@@ -72,7 +58,6 @@ async function flushFiles(): Promise<void> {
   }
 }
 
-/** Writes through the zero-timeout logger, whose every call answers with a code. */
 function writeInvalid(): void {
   invalid.info("never written").then(
     () => invalidStatus.set("written, which the options forbid"),

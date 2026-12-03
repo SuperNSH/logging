@@ -1,6 +1,3 @@
-// Plan for Logging in this repo. Phases run in order for each area:
-// implement, audit, unit tests, device test, vision, smoke.
-// Gates on every area: cargo fmt --check, cargo clippy -D warnings, cargo test.
 
 export type Phase = "implement" | "audit" | "unit-tests" | "device-test" | "vision" | "smoke";
 
@@ -25,11 +22,8 @@ export const workflow = {
         "implement": "done",
         "audit": "done",
         "unit-tests": "done",
-        // CI has no device; the desktop runners exercise the same std::fs paths.
         "device-test": "blocked",
-        // No vision rig exists in CI; screenshots of the demo are not compared.
         "vision": "blocked",
-        // The demo app's UI test exercises the library end to end on every push.
         "smoke": "done",
       },
     },

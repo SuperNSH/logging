@@ -3,15 +3,10 @@ import { type FileStat, type LogEntry, type LoggingBackend } from "./backend";
 import { asLoggingError } from "./errors";
 import type { LoggingOptions } from "./options";
 
-/**
- * The Rust crate's writer (`nsh-logging/native`). The app or package must list the crate
- * under `"rust"` in `nsh.json`; importing this module without it fails the bundle.
- */
 export function rustBackend(options: LoggingOptions = {}): LoggingBackend {
   return new RustBackend(options);
 }
 
-/** Only the fields the crate reads, camelCased as the native bridge spells them. */
 function nativeOptions(options: LoggingOptions): NativeLoggingOptions {
   const result: NativeLoggingOptions = {};
   if (options.level !== undefined) result.level = options.level;
@@ -33,7 +28,6 @@ class RustBackend implements LoggingBackend {
     this.native = new NativeLogging(nativeOptions(options));
   }
 
-  /** The native side filters and redacts with the same options, so the core's pass agrees. */
   append(entry: LogEntry): Promise<void> {
     return this.settle(() => this.native.log(entry.message, entry.level));
   }
@@ -42,12 +36,10 @@ class RustBackend implements LoggingBackend {
     return this.settle(() => this.native.flush());
   }
 
-  /** The files stay on the Rust side, so the core's list is everything; native cleans as a whole. */
   removeAll(): Promise<void> {
     return this.settle(() => this.native.clean());
   }
 
-  /** Nothing to list: rotation and the caps run on the Rust side, where the files are. */
   files(): Promise<FileStat[]> {
     return Promise.resolve([]);
   }

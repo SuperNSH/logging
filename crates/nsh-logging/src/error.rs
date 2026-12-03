@@ -1,35 +1,19 @@
-//! The errors a log call reports. Each has a stable code; a message says what to do.
-
 use std::fmt;
-// Only the native file backends map io errors; the web has no file sink.
 #[cfg(any(test, not(target_arch = "wasm32")))]
 use std::io;
 
-/// What went wrong, as a stable code; see [`LoggingError::code`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
-    /// File logs do not exist here: the web, or a target with no file sink.
     NotAvailable,
-    /// An option is empty or out of range, such as a zero timeout or an empty directory.
     InvalidArgument,
-    /// The write was dropped before it reached the disk.
     Cancelled,
-    /// The write passed its `write_timeout` deadline.
     Timeout,
-    /// The storage the logs go to is full.
     DiskFull,
-    /// The log directory is not writable by this app.
     PermissionDenied,
-    /// The log file is gone: it was rotated away or cleared.
     NotFound,
-    /// The platform's file service failed; `status` holds its own code where it gives one.
     Backend,
 }
 
-/// A failed log operation.
-///
-/// `Display` prints the stable code. The platform's own status code, when it gave one,
-/// rides along in `status` and neither field holds message text.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{}", .kind.code())]
 pub struct LoggingError {
@@ -38,36 +22,28 @@ pub struct LoggingError {
 }
 
 impl LoggingError {
-    /// An error of `kind`, with no platform status.
     pub fn new(kind: ErrorKind) -> Self {
         Self { kind, status: None }
     }
 
-    /// The same error, carrying the platform's own status code.
     #[must_use]
     pub fn with_status(mut self, status: i64) -> Self {
         self.status = Some(status);
         self
     }
 
-    /// What went wrong.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 
-    /// The platform's status code, when the platform gave one.
     pub fn status(&self) -> Option<i64> {
         self.status
     }
 
-    /// The stable code, such as `ERR_LOGGING_TIMEOUT`. Apps match on this.
     pub fn code(&self) -> &'static str {
         self.kind.code()
     }
 
-    /// Maps one filesystem error, as every platform backend does: a missing file, denied
-    /// access and a full disk keep their kind; anything else is `Backend` carrying the raw
-    /// OS error code as the status.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub(crate) fn from_io(error: io::Error) -> Self {
         match error.kind() {
@@ -84,7 +60,6 @@ impl LoggingError {
 }
 
 impl ErrorKind {
-    /// The stable code of this kind.
     pub fn code(self) -> &'static str {
         match self {
             ErrorKind::NotAvailable => "ERR_LOGGING_NOT_AVAILABLE",
@@ -98,7 +73,6 @@ impl ErrorKind {
         }
     }
 
-    /// What to do about it, in one sentence.
     pub fn message(self) -> &'static str {
         match self {
             ErrorKind::NotAvailable => "File logs are not available on this target.",
@@ -121,7 +95,6 @@ impl fmt::Display for ErrorKind {
     }
 }
 
-/// ENOSPC on unix and ERROR_DISK_FULL on windows: std's own mapping has not caught up.
 #[cfg(any(test, not(target_arch = "wasm32")))]
 fn disk_full(error: &io::Error) -> bool {
     match error.raw_os_error() {

@@ -1,17 +1,11 @@
-//! Reading back and clearing: `logs` answers the written entries oldest first up to the
-//! bound, and `clean` empties the history and deletes the files.
-
 use std::time::UNIX_EPOCH;
 
 use nsh_logging::{FakeBackend, FileStat, Logging, LoggingOptions};
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; the fake never opens the directory.
 fn options() -> LoggingOptions {
     LoggingOptions::default()
 }
 
-/// A stored file, as the directory snapshot answers it.
 fn stored(name: &str) -> FileStat {
     FileStat {
         name: name.to_owned(),
@@ -41,7 +35,6 @@ async fn logs_returns_the_recent_entries_in_order() {
     assert!(entries[1].time_ms >= entries[0].time_ms);
     assert!(entries[2].time_ms >= entries[1].time_ms);
 
-    // The history keeps the last 1000 entries, so a flood sheds its oldest tail.
     let flood: Vec<_> = (0..1010)
         .map(|index| {
             let logger = logger.clone();
@@ -75,7 +68,6 @@ async fn clean_empties_the_logs_and_the_files() {
     assert_eq!(backend.removes(), 1);
     assert!(logger.logs().await.unwrap().is_empty());
 
-    // Clearing is not closing: a write after clean lands and is read back.
     logger.info("after the clean").await.unwrap();
     let entries = logger.logs().await.unwrap();
     assert_eq!(entries.len(), 1);

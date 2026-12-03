@@ -15,12 +15,10 @@ test("logs returns the recent entries in order", async () => {
   expect(entries[1].timeMs).toBeGreaterThanOrEqual(entries[0].timeMs);
   expect(entries[2].timeMs).toBeGreaterThanOrEqual(entries[1].timeMs);
 
-  // The answer is a copy: tampering with it changes no stored entry.
   entries.pop();
   entries[0].message = "tampered";
   expect((await logger.logs()).map((entry) => entry.message)).toEqual(["first", "second", "third"]);
 
-  // The history holds the last 1000 entries, so a flood sheds its oldest tail.
   const flood = 1010;
   await Promise.all(Array.from({ length: flood }, (_, index) => logger.debug(`m${index}`)));
   const recent = await logger.logs();
@@ -48,7 +46,6 @@ test("clean empties the logs and the files", async () => {
   expect(backend.removes()).toBe(1);
   expect(await logger.logs()).toEqual([]);
 
-  // Clearing is not closing: a write after clean lands and is read back.
   await logger.info("after the clean");
   expect((await logger.logs()).map((entry) => entry.message)).toEqual(["after the clean"]);
 });

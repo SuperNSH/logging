@@ -1,5 +1,3 @@
-//! A backend with scripted answers. Tests use it, and so can an app that logs into memory.
-
 use std::{
     future::ready,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -11,8 +9,6 @@ use crate::{
     logging::{LogEntry, format_line},
 };
 
-/// A backend whose failures the test scripts, whose lines the test reads, and whose calls
-/// the test counts. Clones share one state.
 #[derive(Clone)]
 pub struct FakeBackend {
     state: Arc<Mutex<FakeState>>,
@@ -34,14 +30,12 @@ struct FakeState {
 }
 
 impl Default for FakeBackend {
-    /// A backend that succeeds at everything, over an empty directory.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl FakeBackend {
-    /// A backend with no scripted failures, an empty directory and empty buffers.
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(FakeState::default())),
@@ -52,57 +46,46 @@ impl FakeBackend {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes the next `append` fail with `error`, once.
     pub fn fail_next_append(&self, error: LoggingError) {
         self.lock().next_append_error = Some(error);
     }
 
-    /// Makes the next `flush` fail with `error`, once.
     pub fn fail_next_flush(&self, error: LoggingError) {
         self.lock().next_flush_error = Some(error);
     }
 
-    /// Makes the next `remove_all` fail with `error`, once.
     pub fn fail_next_remove(&self, error: LoggingError) {
         self.lock().next_remove_error = Some(error);
     }
 
-    /// Makes the next `files` fail with `error`, once.
     pub fn fail_next_files(&self, error: LoggingError) {
         self.lock().next_files_error = Some(error);
     }
 
-    /// Sets what `files` answers: the directory snapshot the core's caps read.
     pub fn set_files(&self, files: Vec<FileStat>) {
         self.lock().files = files;
     }
 
-    /// The lines the backend received, in the crate's fixed format, oldest first.
     pub fn lines(&self) -> Vec<String> {
         self.lock().lines.clone()
     }
 
-    /// The names the core asked to remove, in the order it asked for them.
     pub fn removed(&self) -> Vec<String> {
         self.lock().removed.clone()
     }
 
-    /// How many lines were appended.
     pub fn appends(&self) -> usize {
         self.lock().appends
     }
 
-    /// How many times the writer was flushed.
     pub fn flushes(&self) -> usize {
         self.lock().flushes
     }
 
-    /// How many times files were removed.
     pub fn removes(&self) -> usize {
         self.lock().removes
     }
 
-    /// How many times the directory was asked for.
     pub fn files_reads(&self) -> usize {
         self.lock().files_reads
     }

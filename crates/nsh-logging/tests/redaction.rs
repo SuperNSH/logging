@@ -1,10 +1,5 @@
-//! Redaction happens before anything is written: the values of the listed fields, emails
-//! and long random-looking tokens are masked in the entry the backend receives.
-
 use nsh_logging::{FakeBackend, Logging, LoggingOptions};
 
-/// The defaults behind a function, so a test's field assignments are not the
-/// default-then-reassign shape clippy flags; the fake never opens the directory.
 fn options() -> LoggingOptions {
     LoggingOptions::default()
 }
@@ -39,8 +34,6 @@ async fn tokens_and_personal_fields_are_masked_before_anything_is_written() {
     for (entry, message) in entries.iter().zip(expected) {
         assert_eq!(entry.message, message);
     }
-    // The lines carry the same redacted messages: masking happened before the write, not
-    // on read-back.
     let lines: Vec<String> = entries
         .iter()
         .map(|entry| format!("{} {} {}", entry.level.name(), entry.time_ms, entry.message))
@@ -50,7 +43,6 @@ async fn tokens_and_personal_fields_are_masked_before_anything_is_written() {
     assert!(!joined.contains("hunter2"));
     assert!(!joined.contains("ada@example.com"));
 
-    // The field list is the option: with it emptied, the same message passes through.
     let open_backend = FakeBackend::new();
     let mut open_options = options();
     open_options.redact = Vec::new();

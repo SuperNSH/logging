@@ -9,12 +9,10 @@ import {
   type LoggingErrorCode,
 } from "../src";
 
-/** Lets a rejected write free the queue before the next scripted failure arms it. */
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
 }
 
-/** The eight codes and their messages, as docs/goals.md's table spells them. */
 const ANSWERS: [LoggingErrorCode, string][] = [
   ["ERR_LOGGING_NOT_AVAILABLE", "File logs are not available on this target."],
   [
@@ -48,7 +46,6 @@ test("filesystem failures map to their codes", async () => {
   const backend = memoryBackend();
   const logger = new Logging({ backend });
 
-  // A scripted disk answers full, denied and missing; each write keeps its code and records nothing.
   for (const code of ["ERR_LOGGING_DISK_FULL", "ERR_LOGGING_PERMISSION_DENIED", "ERR_LOGGING_NOT_FOUND"] as const) {
     backend.failNextAppend(code);
     await expect(logger.error("burst")).rejects.toMatchObject({ code });
@@ -59,7 +56,6 @@ test("filesystem failures map to their codes", async () => {
   expect(await logger.error("written")).toBeUndefined();
   expect(backend.lines()).toHaveLength(1);
 
-  // Anything the disk said that fits no kind is a backend failure.
   const memory = memoryBackend();
   let rawFailure = true;
   const flaky: LoggingBackend = {
@@ -76,7 +72,6 @@ test("filesystem failures map to their codes", async () => {
   await expect(flakyLogger.error("burst")).rejects.toMatchObject({ code: "ERR_LOGGING_BACKEND" });
   expect(await flakyLogger.error("written")).toBeUndefined();
 
-  // A host's rejection names the code in its message; an unknown one is a backend failure.
   expect(
     asLoggingError({ code: "ERR_NSH_HOST_ERROR", message: "ERR_LOGGING_DISK_FULL: text" }).code,
   ).toBe("ERR_LOGGING_DISK_FULL");
