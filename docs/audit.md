@@ -4,7 +4,7 @@ Every claim in the planning documents, checked against the code and CI at commit
 
 CI evidence: run 43998696850 (push to `master`, 2026-11-17) — all nine jobs success: `format`, `rust (ubuntu-latest)`, `rust (macos-latest)`, `rust (windows-latest)`, `check (aarch64-apple-ios)`, `check (aarch64-apple-ios-sim)`, `check (aarch64-linux-android)`, `check (wasm32-unknown-unknown)`, `typescript`. All 21 named Rust edge-case tests plus every unit test ran `ok` on all three desktop runners; the `typescript` job printed "21 tests: 21 passed, 0 failed". Earlier run 43147876579 (2026-11-12) failed: the crate did not compile (E0308, E0599, E0505, E0310, E0277 on the rust/cross-check jobs and inside the `typescript` job's `nsh check`), so the tests could not run at all that day.
 
-The 2026-12 migration moved the crate to the repository root (`src/`, `tests/`, `tsx/`) and the TSX test app to `examples/tsx-app`. Paths below name the current tree; the run evidence predates the move.
+The 2026-12 migration moved the crate to the repository root (`src/`, `tests/`, `tsx/`) and the TSX test app to `examples/tsx-app`. Paths below were updated to the current tree where they name tree layout; quoted claims and version numbers are as written at the snapshot, and the run evidence predates the move.
 
 Re-verification evidence: run 44066506575 (push to `master`, 2026-11-17, HEAD `09eaf71`) — success, all twenty jobs green: `format`, three `rust` runners, four `cross-check` targets, `typescript` (which now runs `nsh check`, a warning-free `nsh build` and `nsh test` in both `examples/tsx-app` — 23 tests — and `examples/demo` — 7 tests), nine `demo` builds, `publish the latest build`, `deploy the web demo to Pages`. Its logs show the three `tests/platform.rs` tests and `platform::tests::the_no_file_sink_answers_not_available_for_every_call` `ok` on ubuntu, macos and windows, and `rust.test.ts`'s two tests passing inside the `typescript` job's 23. The release `latest` holds the nine `logging-demo-*` assets (created 2026-11-17), every download URL answers HTTP 200, and https://supernsh.github.io/logging/ serves the demo — title "Logging demo", its `nsh.2946c74917.wasm`, `app.7299ca51ff.js` and `nsh.5bbd9d9dfb.js` present by name in the released `logging-demo-web.tar.gz`. Every local gate was also re-run green with the kache cache bypassed: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, per-target clippy for `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-linux-android` (NDK 28.2) and `wasm32-unknown-unknown`, and `nsh check`/`nsh build` (zero warnings)/`nsh test` in both packages (now `examples/tsx-app` and `examples/demo`).
 
@@ -264,11 +264,13 @@ Weaker-than-claimed or uncovered areas, called out as their own rows:
 | 185 | `.zcode/workflow.ts`: every phase status "not-started" (lines 25-30) | The repo | Implementation, unit tests and green CI exist; all six statuses are wrong. Also its gate list (16-18: clippy without `--all-features`, `cargo test --all-targets`) differs from what ci.yml actually runs. (`.zcode/workflow-drafts/` is gitignored and absent — nothing to audit.) **→ fixed:** statuses updated in ce9d58c — implement/audit/unit-tests/smoke done, device-test and vision blocked with their named reasons — and the gate list now names the commands ci.yml runs | **Stale-fixed** |
 | 186 | site/index.html:23 — "Status: scaffold. No implementation yet." | `site/`, the live page | Implementation exists and CI is green; the deployed page at https://supernsh.github.io/logging/ still says "scaffold" (verified by fetch of the live page, deployed from 80fd950) **→ fixed:** `site/` and `pages.yml` deleted in 635ed8e; the `pages` job now deploys the demo's web build — the live page serves title "Logging demo", and its `app.7299ca51ff.js` and `nsh.2946c74917.wasm` are the released web tarball's files by name | **Stale-fixed** |
 
-## Summary
+## Summary at 09eaf71 (superseded)
+
+This is the snapshot summary from the re-verification, kept as history. The final tally above supersedes it; the rows above carry their own later status.
 
 186 rows. Done 160. Partial 12: rows 5, 7, 10, 36, 44, 62, 86, 135, 146, 149, 154, 163. Untested 5: rows 11, 33, 60, 61, 144. Stale 9: rows 9, 63, 68, 95, 152, 156, 167, 185, 186. Missing 0, Blocked 0.
 
-The recurring gaps, in one place:
+The gaps found in that snapshot, in one place:
 
 - The two platform-family size-roll rules and the real apple write path have no runtime test; the rotation edge-case tests prove the rules against a model writer written inside the tests (row 60).
 - `Logging::new`/default `rustBackend` — the real platform path both APIs advertise — is never called by a test (rows 11, 33).

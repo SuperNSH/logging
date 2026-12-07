@@ -2,7 +2,7 @@
 
 Hard rules for humans and coding agents in this repo.
 
-- Never build, test or run emulators or simulators on a developer's machine. GitHub Actions compiles and tests everything. Commit, push to `master`, and read the results with `gh run`.
+- Never build, test, or run Docker, emulators or simulators on a developer's machine. GitHub Actions compiles and tests everything. Commit, push to `master`, and read the results with `gh run`.
 - The main branch is `master`.
 - Commit small changes with a short conventional message. No attribution lines.
 - Comments are 1-2 lines and state a non-obvious constraint.
