@@ -1,10 +1,34 @@
-[workspace]
-members = ["crates/nsh-logging"]
-resolver = "3"
-
-[workspace.package]
+[package]
+name = "nsh-logging"
+description = "Local log files with rotation, bounded disk use and redaction for Native Shell apps"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/SuperNSH/logging"
 authors = ["hmziqrs"]
+readme = "README.md"
+keywords = ["nshm", "nsh", "logging", "logs", "rotation"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
+
+[workspace]
+exclude = ["examples"]
+resolver = "3"
+
+[lib]
+name = "nsh_logging"
+path = "src/lib.rs"
+
+[dependencies]
+nsh-core = "0.8.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tracing-appender = "0.2.5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+ndk-context = "0.1.1"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "test-util", "macros"] }
