@@ -1,8 +1,8 @@
 # Goals: nsh-logging
 
-Local log files with rotation, bounded disk use and redaction, behind one API with the same names and behavior in the Rust crate (`crates/nsh-logging`) and the TypeScript package (`packages/nsh-logging`). The API takes what an app developer would recognize from the two references: `talker`'s levels, exception handling, history read-back and clearing, and `react-native-logs`' severity filter and file transport. What the references offer that this library deliberately declines — console output, custom line formatting, runtime reconfiguration — is recorded row by row in [parity.md](parity.md). The writing itself is `tracing-appender`'s non-blocking writer and time rotation (see [decisions.md](decisions.md)).
+Local log files with rotation, bounded disk use and redaction, behind one API with the same names and behavior in the Rust crate (`src/`) and the TypeScript package (`tsx/`). The API takes what an app developer would recognize from the two references: `talker`'s levels, exception handling, history read-back and clearing, and `react-native-logs`' severity filter and file transport. What the references offer that this library deliberately declines — console output, custom line formatting, runtime reconfiguration — is recorded row by row in [parity.md](parity.md). The writing itself is `tracing-appender`'s non-blocking writer and time rotation (see [decisions.md](decisions.md)).
 
-The crate, the package, the tests named below and the CI workflow are implemented; each acceptance criterion names the CI job that proves it, and those jobs are green on `master`, with the demo pipeline shipping fresh builds of `examples/demo` on every push to it. The CI jobs are the ones in `.github/workflows/ci.yml`: `format`, `rust` (a matrix of ubuntu-latest, macos-latest and windows-latest), `cross-check` (aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android, wasm32-unknown-unknown) and `typescript` (which checks, builds and tests both the package and the demo app).
+The crate, the package, the tests named below and the CI workflow are implemented; each acceptance criterion names the CI job that proves it, and those jobs are green on `master`, with the demo pipeline shipping fresh builds of `examples/demo` on every push to it. The CI jobs are the ones in `.github/workflows/ci.yml`: `format`, `rust` (a matrix of ubuntu-latest, macos-latest and windows-latest), `cross-check` (aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android, wasm32-unknown-unknown) and `typescript` (which checks, builds and tests `examples/tsx-app` and checks `examples/demo`).
 
 ## Goals and acceptance criteria
 
@@ -57,7 +57,7 @@ These eight kinds are the whole enum. The references demand no more: talker and 
 
 ## Edge cases
 
-Every case maps to one named Rust test in `crates/nsh-logging/tests/` and one named TypeScript test in `packages/nsh-logging/tests/`. A test counts only once it has been seen to fail.
+Every case maps to one named Rust test in `tests/` and one named TypeScript test in `examples/tsx-app/tests/`. A test counts only once it has been seen to fail.
 
 | Edge case | Rust test | TypeScript test |
 |---|---|---|

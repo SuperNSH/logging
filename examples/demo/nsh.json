@@ -3,6 +3,9 @@
   "id": "dev.supernsh.logging.demo",
   "version": "0.1.0",
   "build": 1,
-  "rust": "../../crates/nsh-logging",
-  "capabilities": {}
+  "entry": "App.tsx",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-logging": { "path": "../.." }
+  }
 }
