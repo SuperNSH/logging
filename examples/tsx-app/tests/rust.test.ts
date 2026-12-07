@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { Logging } from "../src";
+import { Logging } from "nsh-logging";
 
 const run = `${Date.now()}`;
 

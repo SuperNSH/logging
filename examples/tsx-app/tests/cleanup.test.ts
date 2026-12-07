@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend } from "../src";
+import { Logging } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 test("max total size bytes deletes the oldest files first", async () => {
   const now = Date.now();

@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend, type LoggingBackend } from "../src";
+import { Logging, type LoggingBackend } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();

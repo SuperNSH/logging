@@ -1,0 +1,11 @@
+{
+  "name": "nsh-logging tsx",
+  "id": "dev.supernsh.logging.tsx",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-logging": { "path": "../.." }
+  }
+}

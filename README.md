@@ -1,8 +1,16 @@
 # nsh-logging
 
-Local log files with rotation, bounded disk use and redaction.
+Local log files with rotation, bounded disk use and redaction, for [Native Shell](https://nsh.dev) apps in Rust and in TSX. The API follows the parts of [`talker`](https://pub.dev/packages/talker) and [`react-native-logs`](https://github.com/onubo/react-native-logs) that fit local files: levels, exception logging, history read-back, clearing, and a construction-time severity filter.
 
-Part of the Native Shell (NSH) capability set. Same layout as the other SuperNSH repos: a Rust crate and a TypeScript package, docs in `docs/`, CI on GitHub Actions, and a demo app shipped as nine downloadable builds and a web page on every push to `master`.
+What it does:
+
+- Writes log lines to local files through a non-blocking writer, rotated by time (`never`, `minutely`, `hourly`, `daily`).
+- Bounds disk use with `max_file_size_bytes`, `max_total_size_bytes` and `max_age`. An oversized file rolls mid-interval and the oldest files are deleted first.
+- Redacts tokens and personal fields before anything is written.
+- Resolves every call exactly once: success, a coded failure such as `ERR_LOGGING_DISK_FULL`, or a cancel.
+- Has the same names in Rust and TypeScript, with the TypeScript spellings in camelCase.
+
+`docs/parity.md` lists every reference API and what it does here. `docs/decisions.md` says why each choice was made.
 
 ## Install
 
@@ -12,21 +20,9 @@ In the app's directory:
 nsh add nsh-logging
 ```
 
-Needs NSH 0.8.0 or later. In a Rust app, `cargo add nsh-logging` pulls in nsh-core 0.8.
+Needs NSH 0.8.1 or later.
 
-In TSX, import from `nsh-logging`, `nsh-logging/rust` and `nsh-logging/memory`.
-
-## Status
-
-**Implemented, and proven by CI on `master`.** The `format`, `rust`, `cross-check` and `typescript` jobs build and test the crate, the package and the demo app on every push; the `demo`, `publish` and `pages` jobs ship fresh builds with every push to `master`. What the runners prove: the edge-case tests in both languages, and the real-file platform tests — `crates/nsh-logging/tests/platform.rs` drives the real `Logging::new` through writes, flushes, the drop-flush and the mid-interval size roll on ubuntu, macos and windows. What they do not: iOS and Android are compile-checked only (Clippy per target — CI has no device, and the desktop runners run the same `std::fs` file code), and no runner fills its disk or refuses a directory; those failures are scripted through `FakeBackend` and `memoryBackend`. Read [docs/goals.md](docs/goals.md) for the goals, the error model and the edge cases, [docs/decisions.md](docs/decisions.md) for why each choice was made, and [docs/parity.md](docs/parity.md) for what is done.
-
-## What it does
-
-- Writes log lines to local files through a non-blocking writer, rotated by time (`never`, `minutely`, `hourly`, `daily`).
-- Bounds disk use with `max_file_size_bytes`, `max_total_size_bytes` and `max_age`: an oversized file rolls mid-interval — on apple and android before the write that would outgrow the cap, on linux and windows by renaming the full file aside once it reaches the cap — and the oldest files are deleted first.
-- Redacts tokens and personal fields before anything is written.
-- Resolves every call exactly once: success, a coded failure such as `ERR_LOGGING_DISK_FULL`, or a cancel.
-- One API with the same names in Rust (`crates/nsh-logging`) and TypeScript (`packages/nsh-logging`), following the two references: `talker`'s levels, history and clearing, and `react-native-logs`' severity filter and file transport. What is deliberately not offered — console output, custom formatting, runtime reconfiguration — is recorded row by row in [docs/parity.md](docs/parity.md).
+The TSX imports are `nsh-logging`, `nsh-logging/rust` and `nsh-logging/memory`.
 
 ## Try the demo
 
@@ -47,37 +43,113 @@ The demo in `examples/demo` shows the surface end to end: a memory logger with t
 - **macOS:** the app is signed ad hoc, not notarized, and needs macOS 14 or later. macOS quarantines what a browser downloads, so clear that before opening it: `xattr -dr com.apple.quarantine <the unzipped .app>`.
 - **iOS simulator:** an arm64 simulator build, so it needs Xcode with an iOS simulator runtime on an Apple silicon Mac. Unzip it and install it on a booted simulator with `xcrun simctl install booted <the unzipped .app>`, or drag the `.app` onto the simulator window.
 
+## Install and use it in Rust
+
+Add the crate to `Cargo.toml`:
+
+```toml
+[dependencies]
+nsh-logging = "0.1"
+```
+
+```rust
+use nsh_logging::{Level, Logging, LoggingOptions};
+
+async fn write() -> Result<(), nsh_logging::LoggingError> {
+    let logger = Logging::new(&LoggingOptions::default()).await?;
+    logger.log("ordered", Level::Info).await?;
+    logger.warning("the pizza is over").await?;
+    logger.logs().await?;
+    logger.flush().await?;
+    Ok(())
+}
+```
+
+`LoggingOptions` is `#[non_exhaustive]` with a `Default`: `level`, `directory`, `file_base_name`, `rotation`, the three caps, `redact` and `write_timeout`. Options are fixed at construction.
+
+Tests and other non-file uses pass a backend with `Logging::with_backend`, for example `FakeBackend::new()`.
+
+## Install and use it in TSX
+
+After `nsh add nsh-logging`, import as below. From a local checkout instead, add a path dependency in the app's `nsh.json`:
+
+```json
+{
+  "name": "My app",
+  "id": "com.example.app",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "dependencies": {
+    "nsh-logging": { "path": "path/to/logging" }
+  }
+}
+```
+
+```tsx
+import { Logging } from "nsh-logging";
+import { rustBackend } from "nsh-logging/rust";
+
+const logger = new Logging({ backend: rustBackend() });
+await logger.info("ordered");
+await logger.flush();
+```
+
+`memoryBackend()` from `nsh-logging/memory` is the backend for tests and demos that need no filesystem:
+
+```tsx
+import { Logging } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
+
+const logger = new Logging({ backend: memoryBackend() });
+```
+
+`examples/demo` is the app from [Try the demo](#try-the-demo). `examples/tsx-app` holds the TSX example and its `nsh test` suite, and `examples/rust-app` holds the Rust example and its headless test.
+
+## Platforms
+
+| Platform | File sink | Status |
+|---|---|---|
+| macOS, iOS | `std::fs` through `tracing-appender` | Builds in CI; the real file paths run on the macOS runner |
+| Windows | `std::fs`, with its own size roll | Builds and tests in CI |
+| Linux | `std::fs`, with its own size roll | Builds and tests in CI |
+| Android | `std::fs`, with its own size roll | Compile-checked only; CI has no device |
+| Web | none: `ERR_LOGGING_NOT_AVAILABLE` | Compile-checked only; the no-file sink's unit test runs on every desktop runner |
+
+`max_file_size_bytes` rolls differently by family: Apple and Android roll before the write that would outgrow the cap, while Linux and Windows rename the full file aside when a write finds it at the cap. Both rules are tested, and `tests/platform.rs` drives the real writers on each desktop runner.
+
 ## Layout
 
-- `crates/nsh-logging/`: the Rust crate. `src/` is the library, `tests/` the edge-case tests named in [docs/goals.md](docs/goals.md) plus `platform.rs`, which drives the real `Logging::new` on the host runner's own filesystem.
-- `packages/nsh-logging/`: the TypeScript package, run with NSH. `src/` mirrors the Rust API in camelCase, `tests/` mirrors each Rust test, including `rust.test.ts` over the real Rust backend.
-- `examples/demo/`: the demo of [Try the demo](#try-the-demo), an NSH app in TSX with the headless tests CI runs.
-- `docs/brief.md`: options, recommended path and edge cases from the research.
-- `docs/goals.md`: goals and acceptance criteria, the error model, and the edge-case list with its tests.
-- `docs/decisions.md`: decisions, each with its reason.
-- `docs/parity.md`: feature status.
-- `.github/workflows/ci.yml`: the whole pipeline — the gates below and the demo, publish and pages jobs.
+- `src/`: the Rust crate and native module — `logging.rs`, `options.rs`, `error.rs`, `backend.rs`, `fake.rs`, `native.rs`, `redact.rs`, and platform bridges under `src/platform/`.
+- `tsx/`: the TypeScript module (`index.ts`, `logging.ts`, `errors.ts`, `options.ts`, `backend.ts`, `redact.ts`, `rust.ts`, `memory.ts`).
+- `tests/`: Rust integration tests, including `platform.rs`, which drives the real `Logging::new` on the host runner's own filesystem.
+- `examples/demo/`: the NSH demo app packaged for all nine targets.
+- `examples/tsx-app/`: the TSX example and `nsh test` suite.
+- `examples/rust-app/`: the Rust example and `nsh_testing::Headless` test.
+- `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md` and `audit.md`.
 
 ## What CI does, and what it does not
 
-CI runs on every push to `master` and on pull requests. Every compile and test runs on GitHub's runners; nothing is built on a developer machine.
+CI runs on every push to `master` and on pull requests:
 
-- **format**: `cargo fmt --all -- --check`.
-- **rust** on ubuntu, macos and windows: Clippy with `-D warnings` over all targets and features, then `cargo test --all-features --no-fail-fast`. The tests write real files on each runner's own filesystem through the real `Logging::new`, which is the same `std::fs` code iOS and Android run.
-- **cross-check**: Clippy for `aarch64-apple-ios` and `aarch64-apple-ios-sim` on macOS, `aarch64-linux-android` on Ubuntu with the NDK toolchain, and `wasm32-unknown-unknown` on Ubuntu, each with `--all-features -- -D warnings`.
-- **typescript**: installs NSH 0.8.0 from nsh.dev and, for both `packages/nsh-logging` and `examples/demo`, runs `nsh check`, `nsh build` failing on any warning, and `nsh test`.
-- **demo**, on `master` only: packages `examples/demo` for macOS, Linux and Windows on both x86_64 and arm64, plus the iOS simulator, Android (arm64-v8a) and the web, and uploads the nine builds as artifacts named `logging-demo-<name>`.
-- **publish**, on `master` only: replaces the `latest` GitHub release with those nine builds (the downloads in [Try the demo](#try-the-demo)).
-- **pages**, on `master` only: deploys the demo's web build to GitHub Pages at https://supernsh.github.io/logging/, from the same artifact the release takes.
+- **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
+- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-logging` and `examples/rust-app`. The tests write real files on each runner's own filesystem through the real `Logging::new`.
+- **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all three exports.
+- **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target.
+- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
+- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.8.1 is installed with its official installer, `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds.
+- **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/logging/.
 
 CI does **not**:
 
 - run the iOS or Android build on a device or an emulator: both targets are compile-checked, and the desktop runners run the same `std::fs` file code they run;
-- fill a runner's disk or refuse a directory's permissions: `ERR_LOGGING_DISK_FULL`, `ERR_LOGGING_PERMISSION_DENIED` and `ERR_LOGGING_NOT_FOUND` are scripted through `FakeBackend` (Rust) and `memoryBackend` (TS), with the `io::Error`-to-kind mapping proven by a unit test;
+- fill a runner's disk or refuse a directory's permissions: `ERR_LOGGING_DISK_FULL`, `ERR_LOGGING_PERMISSION_DENIED` and `ERR_LOGGING_NOT_FOUND` are scripted through `FakeBackend` and `memoryBackend`, with the `io::Error`-to-kind mapping proven by a unit test;
 - run the wasm binary: the web build is compile-checked, and its no-file answer is unit-tested on the desktop runners and shown in the web demo, but no headless browser drives it.
 
-## Licence
+## Development
 
-MIT. See [LICENSE](LICENSE).
+Nothing builds on a developer's machine. Compile, test and package in CI, and read the results with `gh run`. `cargo fmt` is the only local command the repo expects.
 
-Repository: https://github.com/SuperNSH/logging
+## License
+
+MIT, as in [LICENSE](LICENSE).

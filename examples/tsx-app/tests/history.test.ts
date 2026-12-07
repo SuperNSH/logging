@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend } from "../src";
+import { Logging } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 test("logs returns the recent entries in order", async () => {
   const backend = memoryBackend();

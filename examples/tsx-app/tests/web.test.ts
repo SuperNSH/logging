@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { Logging, loggingError, type LoggingBackend } from "../src";
+import { Logging, loggingError, type LoggingBackend } from "nsh-logging";
 
 test("a target without a file sink rejects with the not available code", async () => {
   const noSink: LoggingBackend = {

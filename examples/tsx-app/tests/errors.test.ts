@@ -4,10 +4,10 @@ import {
   LoggingError,
   asLoggingError,
   loggingError,
-  memoryBackend,
   type LoggingBackend,
   type LoggingErrorCode,
-} from "../src";
+} from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();

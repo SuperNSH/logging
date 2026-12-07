@@ -1,5 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
-import { type Level, type LogEntry, Logging, LoggingError, memoryBackend } from "../../packages/nsh-logging/src";
+import { type Level, type LogEntry, Logging, LoggingError } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 const memory = new Logging({ backend: memoryBackend() });
 const filtered = new Logging({ backend: memoryBackend(), level: "warning" });

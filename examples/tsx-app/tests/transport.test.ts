@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend, type LogEntry, type LoggingBackend } from "../src";
+import { Logging, type LogEntry, type LoggingBackend } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 test("each level names itself and the filter drops lower levels", async () => {
   const backend = memoryBackend();

@@ -1,11 +1,11 @@
 import { expect, test } from "nsh/test";
 import {
   Logging,
-  memoryBackend,
   type FileStat,
   type LogEntry,
   type LoggingBackend,
-} from "../src";
+} from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 function minuteStamp(prefix: string, timeMs: number): string {
   const part = (value: number): string => String(value).padStart(2, "0");

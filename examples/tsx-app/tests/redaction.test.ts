@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend } from "../src";
+import { Logging } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 test("tokens and personal fields are masked before anything is written", async () => {
   const backend = memoryBackend();

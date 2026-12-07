@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Logging, memoryBackend, type LoggingOptions } from "../src";
+import { Logging, type LoggingOptions } from "nsh-logging";
+import { memoryBackend } from "nsh-logging/memory";
 
 test("invalid options are refused with the invalid argument code", async () => {
   const refused: LoggingOptions[] = [
