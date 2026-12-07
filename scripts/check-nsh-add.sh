@@ -28,7 +28,7 @@ nsh init .
 nsh add --path "$package"
 nsh check
 grep -q 'info(message: string): Promise<void>' .nsh/types/nsh-logging/native.d.ts
-grep -q 'logs(): Promise<NativeLogEntry\[\]>' .nsh/types/nsh-logging/native.d.ts
+grep -q 'logs(): Promise<(NativeLogEntry)\[\]>' .nsh/types/nsh-logging/native.d.ts
 nsh build
 sed -i.bak 's/rustBackend/rustBackendd/g' App.tsx
 if nsh check > check.log 2>&1; then echo "nsh check accepted a misspelled import" >&2; exit 1; fi
