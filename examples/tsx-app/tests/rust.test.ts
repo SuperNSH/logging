@@ -2,9 +2,16 @@ import { expect, test } from "nsh/test";
 import { Logging } from "nsh-logging";
 
 const run = `${Date.now()}`;
+let sequence = 0;
+
+// Each test owns its directory: a shared one lets another file's clean delete a live file.
+function newLogger(): Logging {
+  sequence += 1;
+  return new Logging({ directory: `nsh-logging-rust-test-${run}-${sequence}` });
+}
 
 test("the rust backend writes through the crate and reads back", async () => {
-  const logger = new Logging();
+  const logger = newLogger();
 
   await logger.info(`${run} through the crate`);
   await logger.error(`${run} burst`);
@@ -25,7 +32,7 @@ test("the rust backend writes through the crate and reads back", async () => {
 });
 
 test("clean empties a rust-backed logger", async () => {
-  const logger = new Logging();
+  const logger = newLogger();
 
   await logger.info(`${run} before the clean`);
   expect(await logger.logs()).toHaveLength(1);
