@@ -49,7 +49,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-nsh-logging = "0.1"
+nsh-logging = "0.2"
 ```
 
 ```rust
