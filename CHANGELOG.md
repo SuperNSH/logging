@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-09
+
+- Require NSH 0.9.
+- CI run [48341536698](https://github.com/SuperNSH/logging/actions/runs/48341536698) passed every Linux, Windows, Android and web job; with GitHub's macOS runners unavailable, the macOS and iOS jobs' commands passed locally on 2026-12-09.
+
 ## [0.1.0] - 2026-11-24
 
 - First release on crates.io.
