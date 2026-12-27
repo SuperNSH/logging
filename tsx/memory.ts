@@ -11,6 +11,10 @@ export interface MemoryLogging extends LoggingBackend {
   failNextRemove(code: LoggingErrorCode): void;
   failNextFiles(code: LoggingErrorCode): void;
   setFiles(files: FileStat[]): void;
+  setContent(name: string, content: string): void;
+  directory(): Promise<string>;
+  read(name: string): Promise<string>;
+  legacyDirectory(): Promise<string | null>;
   lines(): string[];
   removed(): string[];
   appends(): number;
@@ -35,6 +39,7 @@ export function memoryBackend(config: MemoryLoggingConfig = {}): MemoryLogging {
   let flushCount = 0;
   let removeCount = 0;
   let filesCount = 0;
+  const contents = new Map<string, string>();
 
   return {
     append: async (entry: LogEntry) => {
@@ -69,6 +74,16 @@ export function memoryBackend(config: MemoryLoggingConfig = {}): MemoryLogging {
       }
       filesCount += 1;
       return files.map((file) => ({ ...file }));
+    },
+    directory: async () => "memory",
+    read: async (name) => {
+      const content = contents.get(name);
+      if (content === undefined) throw loggingError("ERR_LOGGING_NOT_FOUND");
+      return content;
+    },
+    legacyDirectory: async () => null,
+    setContent: (name, content) => {
+      contents.set(name, content);
     },
     failNextAppend: (code) => {
       nextAppendError = code;
