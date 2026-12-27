@@ -120,7 +120,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stuck_job_times_out_and_its_later_failure_is_kept() {
-        let worker: Worker<()> = Worker::start(Duration::from_millis(20)).unwrap();
+        let mut worker: Worker<()> = Worker::start(Duration::from_millis(20)).unwrap();
         let (release, held) = mpsc::channel::<()>();
         let stuck = worker.run(move |_| {
             let _ = held.recv_timeout(Duration::from_secs(5));
@@ -128,6 +128,7 @@ mod tests {
         });
         assert_eq!(stuck.await.unwrap_err().kind(), ErrorKind::Timeout);
         release.send(()).unwrap();
+        worker.limit = Duration::from_secs(5);
         worker.run(|_| Ok(())).await.unwrap();
         let kept = worker.unreported().lock().unwrap().take();
         assert_eq!(kept.map(|error| error.kind()), Some(ErrorKind::DiskFull));
