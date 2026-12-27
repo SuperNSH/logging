@@ -66,7 +66,11 @@ impl FileStore {
                     .is_none_or(|cap| size == 0 || size + line.len() as u64 <= cap);
                 if fits {
                     if let Err(error) = file.write_all(line) {
-                        let _ = file.set_len(size);
+                        // why: Windows cannot truncate through a handle opened for appending.
+                        let _ = OpenOptions::new()
+                            .write(true)
+                            .open(self.directory.join(&name))
+                            .and_then(|file| file.set_len(size));
                         return Err(LoggingError::from_io(error));
                     }
                     self.live = Some((stamp, roll));

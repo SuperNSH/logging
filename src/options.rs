@@ -56,7 +56,7 @@ pub struct LoggingOptions {
     pub redact: Vec<String>,
     pub write_timeout: Option<Duration>,
     pub os_log: bool,
-    default_directory: String,
+    pub(crate) default_directory: String,
 }
 
 impl Default for LoggingOptions {
