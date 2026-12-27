@@ -45,7 +45,7 @@ jobs:
   rust:
     name: rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -72,17 +72,58 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: cargo clippy -p nsh-logging --all-targets --all-features -- -D warnings
+      # why: free runners are scarce, so one run reports the lint and the test failures together.
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test -p nsh-logging --all-features --no-fail-fast
+      - name: The system log took the redacted line
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          sudo journalctl --sync
+          sudo journalctl --no-pager --since "-15 min" | grep nsh-logging-os-log-marker > "$RUNNER_TEMP/os.log"
+          grep 'password=\[REDACTED\]' "$RUNNER_TEMP/os.log"
+          ! grep hunter2 "$RUNNER_TEMP/os.log"
+      - name: The system log took the redacted line
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          log show --last 15m --info --debug --style compact --predicate 'subsystem == "dev.supernsh.logging"' > "$RUNNER_TEMP/os.log"
+          grep 'nsh-logging-os-log-marker password=\[REDACTED\]' "$RUNNER_TEMP/os.log"
+          ! grep hunter2 "$RUNNER_TEMP/os.log"
+      - name: A really full disk
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          mkdir "$RUNNER_TEMP/full"
+          sudo mount -t tmpfs -o "size=64k,uid=$(id -u),gid=$(id -g)" tmpfs "$RUNNER_TEMP/full"
+          NSH_LOGGING_FULL_DISK="$RUNNER_TEMP/full" cargo test -p nsh-logging --test regressions full_disk -- --ignored
       - name: The Rust example, checked and tested
+        if: ${{ !cancelled() }}
         working-directory: examples/rust-app
         run: |
           cargo clippy --all-targets -- -D warnings
           cargo test
       # why: free Macs are scarce, so iOS shares this job instead of waiting for two more.
       - name: Check for iOS
-        if: runner.os == 'macOS'
-        run: cargo clippy -p nsh-logging --target aarch64-apple-ios --target aarch64-apple-ios-sim --all-features -- -D warnings
+        if: runner.os == 'macOS' && !cancelled()
+        run: cargo clippy -p nsh-logging --target aarch64-apple-ios --target aarch64-apple-ios-sim --all-targets --all-features -- -D warnings
+      - name: Install NSH
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install NSH
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: The TSX example on this system
+        if: runner.os != 'Linux' && !cancelled()
+        working-directory: examples/tsx-app
+        run: nsh test
+      - name: Tests in an iOS simulator
+        if: runner.os == 'macOS' && !cancelled()
+        run: scripts/test-ios.sh
 
   package:
     runs-on: ubuntu-latest
@@ -142,7 +183,60 @@ jobs:
           echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
-      - run: cargo clippy -p nsh-logging --target ${{ matrix.target }} --all-features -- -D warnings
+      - run: cargo clippy -p nsh-logging --target ${{ matrix.target }} --all-features ${{ matrix.target == 'aarch64-linux-android' && '--all-targets' || '' }} -- -D warnings
+
+  android:
+    name: android (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: android-${{ matrix.api }}
+          cache-key-prefix: kache-android-${{ matrix.api }}
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Build the test programs
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_x86_64_linux_android="$bin/x86_64-linux-android24-clang" \
+          AR_x86_64_linux_android="$bin/llvm-ar" \
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android24-clang" \
+            cargo test -p nsh-logging --all-features --target x86_64-linux-android --no-run --message-format=json |
+            jq -r 'select(.executable != null and .profile.test) | .executable' > "$RUNNER_TEMP/tests.txt"
+      - name: Test on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          script: sh scripts/test-android.sh "$RUNNER_TEMP/tests.txt"
 
   typescript:
     runs-on: ubuntu-latest
@@ -152,6 +246,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Install the wasm-bindgen CLI that NSH's web runtime needs
+        uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
+        with:
+          tool: wasm-bindgen@0.2.129
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - name: Install NSH
@@ -175,6 +274,9 @@ jobs:
           nsh build 2>&1 | tee build.log
           ! grep -i warn build.log | grep -v 'without a doc comment'
           nsh test
+      - name: The TSX example in a browser, on real browser storage
+        working-directory: examples/tsx-app
+        run: nsh test --target web tests/roundtrip.test.tsx
       - name: Check the demo
         working-directory: examples/demo
         run: nsh check
@@ -275,7 +377,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, android, typescript, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -331,7 +433,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, android, typescript, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15

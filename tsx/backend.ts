@@ -17,4 +17,7 @@ export interface LoggingBackend {
   flush(): Promise<void>;
   removeAll(names: string[]): Promise<void>;
   files(): Promise<FileStat[]>;
+  directory?(): Promise<string>;
+  read?(name: string): Promise<string>;
+  legacyDirectory?(): Promise<string | null>;
 }

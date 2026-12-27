@@ -3,16 +3,16 @@ use std::{
     fmt,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Waker},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 use tokio::sync::Mutex as WriteGate;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
-use crate::error::ErrorKind;
 use crate::{
-    backend::Backend,
-    error::LoggingError,
+    backend::{Backend, FileStat},
+    deadline,
+    error::{ErrorKind, LoggingError},
+    naming,
     options::{Level, LoggingOptions},
     redact,
 };
@@ -57,8 +57,7 @@ impl Shared {
         let mut doomed = Vec::new();
         for file in &files {
             let over = max_total.is_some_and(|cap| total > cap);
-            let expired =
-                max_age.is_some_and(|limit| file.modified.elapsed().unwrap_or_default() > limit);
+            let expired = max_age.is_some_and(|limit| age_of(file) > limit);
             if !over && !expired {
                 break;
             }
@@ -89,7 +88,7 @@ impl std::fmt::Debug for Logging {
 impl Logging {
     pub async fn new(options: &LoggingOptions) -> Result<Self, LoggingError> {
         options.validate()?;
-        let backend = crate::platform::default_backend(options)?;
+        let backend = crate::platform::default_backend(options).await?;
         Self::start(backend, options.clone()).await
     }
 
@@ -111,16 +110,25 @@ impl Logging {
             history: Mutex::new(VecDeque::new()),
             backend,
         });
-        shared.enforce_caps().await?;
+        let _ = shared.enforce_caps().await;
         Ok(Self { shared })
     }
 
     pub async fn log(&self, message: &str, level: Level) -> Result<(), LoggingError> {
+        self.log_at(now_ms(), message, level).await
+    }
+
+    pub(crate) async fn log_at(
+        &self,
+        time_ms: u64,
+        message: &str,
+        level: Level,
+    ) -> Result<(), LoggingError> {
         if level < self.shared.options.level {
             return Ok(());
         }
         let entry = LogEntry {
-            time_ms: now_ms(),
+            time_ms,
             level,
             message: redact::redact(message, &self.shared.options.redact),
         };
@@ -159,6 +167,32 @@ impl Logging {
         Ok(self.shared.history().iter().cloned().collect())
     }
 
+    pub async fn files(&self) -> Result<Vec<FileStat>, LoggingError> {
+        let _gate = self.shared.gate.lock().await;
+        self.shared.backend.files().await
+    }
+
+    pub async fn directory(&self) -> Result<String, LoggingError> {
+        self.shared.backend.directory().await
+    }
+
+    pub async fn legacy_directory(&self) -> Result<Option<String>, LoggingError> {
+        self.shared.backend.legacy_directory().await
+    }
+
+    pub async fn read(&self, name: &str) -> Result<String, LoggingError> {
+        if !naming::is_single_name(name) {
+            return Err(LoggingError::new(ErrorKind::InvalidArgument));
+        }
+        let _gate = self.shared.gate.lock().await;
+        self.shared.backend.read(name).await
+    }
+
+    pub(crate) async fn remove_all(&self, names: &[String]) -> Result<(), LoggingError> {
+        let _gate = self.shared.gate.lock().await;
+        self.shared.backend.remove_all(names).await
+    }
+
     pub async fn clean(&self) -> Result<(), LoggingError> {
         let _gate = self.shared.gate.lock().await;
         let names: Vec<String> = self
@@ -180,23 +214,20 @@ impl Logging {
     }
 
     async fn write(&self, entry: LogEntry) -> Result<(), LoggingError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some(limit) = self.shared.options.write_timeout {
-                return match tokio::time::timeout(limit, self.write_serialized(entry)).await {
-                    Ok(result) => result,
-                    Err(_elapsed) => Err(LoggingError::new(ErrorKind::Timeout)),
-                };
-            }
-        }
-        self.write_serialized(entry).await
+        let Some(limit) = self.shared.options.write_timeout else {
+            return self.write_serialized(entry).await;
+        };
+        deadline::within(limit, self.write_serialized(entry))
+            .await
+            .unwrap_or_else(|| Err(LoggingError::new(ErrorKind::Timeout)))
     }
 
     async fn write_serialized(&self, entry: LogEntry) -> Result<(), LoggingError> {
         let _gate = self.shared.gate.lock().await;
         self.shared.backend.append(&entry).await?;
         self.record(entry);
-        self.shared.enforce_caps().await
+        let _ = self.shared.enforce_caps().await;
+        Ok(())
     }
 
     fn record(&self, entry: LogEntry) {
@@ -217,12 +248,20 @@ impl Drop for Shared {
     }
 }
 
+fn age_of(file: &FileStat) -> Duration {
+    Duration::from_millis(now_ms())
+        .saturating_sub(file.modified.duration_since(UNIX_EPOCH).unwrap_or_default())
+}
+
+#[cfg(target_arch = "wasm32")]
 fn now_ms() -> u64 {
-    #[cfg(target_arch = "wasm32")]
-    let now = SystemTime::UNIX_EPOCH;
-    #[cfg(not(target_arch = "wasm32"))]
-    let now = SystemTime::now();
-    now.duration_since(UNIX_EPOCH)
+    js_sys::Date::now() as u64
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .map(|passed| passed.as_millis() as u64)
         .unwrap_or(0)
 }

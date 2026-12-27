@@ -1,11 +1,12 @@
 use std::{
+    collections::BTreeMap,
     future::ready,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use crate::{
     backend::{Backend, BackendFuture, FileStat},
-    error::LoggingError,
+    error::{ErrorKind, LoggingError},
     logging::{LogEntry, format_line},
 };
 
@@ -21,6 +22,7 @@ struct FakeState {
     next_remove_error: Option<LoggingError>,
     next_files_error: Option<LoggingError>,
     files: Vec<FileStat>,
+    contents: BTreeMap<String, String>,
     lines: Vec<String>,
     removed: Vec<String>,
     appends: usize,
@@ -64,6 +66,12 @@ impl FakeBackend {
 
     pub fn set_files(&self, files: Vec<FileStat>) {
         self.lock().files = files;
+    }
+
+    pub fn set_content(&self, name: &str, content: &str) {
+        self.lock()
+            .contents
+            .insert(name.to_owned(), content.to_owned());
     }
 
     pub fn lines(&self) -> Vec<String> {
@@ -126,5 +134,19 @@ impl Backend for FakeBackend {
         }
         state.files_reads += 1;
         Box::pin(ready(Ok(state.files.clone())))
+    }
+
+    fn directory(&self) -> BackendFuture<'_, Result<String, LoggingError>> {
+        Box::pin(ready(Ok("memory".to_owned())))
+    }
+
+    fn read(&self, name: &str) -> BackendFuture<'_, Result<String, LoggingError>> {
+        let answer = self
+            .lock()
+            .contents
+            .get(name)
+            .cloned()
+            .ok_or_else(|| LoggingError::new(ErrorKind::NotFound));
+        Box::pin(ready(answer))
     }
 }

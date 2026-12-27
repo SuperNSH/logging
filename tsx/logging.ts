@@ -1,6 +1,6 @@
-import { type LogEntry, type LoggingBackend } from "./backend";
+import { type FileStat, type LogEntry, type LoggingBackend } from "./backend";
 import { asLoggingError, loggingError, type LoggingError } from "./errors";
-import type { Level, LoggingOptions } from "./options";
+import { areValidOptions, isSingleName, type Level, type LoggingOptions } from "./options";
 import { redact } from "./redact";
 import { rustBackend } from "./rust";
 
@@ -31,7 +31,7 @@ export class Logging {
     this.maxTotalSizeBytes = config.maxTotalSizeBytes;
     this.maxAgeMs = config.maxAgeMs;
     this.writeTimeoutMs = config.writeTimeoutMs;
-    this.invalid = invalidOptions(config);
+    this.invalid = areValidOptions(config) ? null : loggingError("ERR_LOGGING_INVALID_ARGUMENT");
     this.backend = config.backend ?? rustBackend(config);
   }
 
@@ -68,6 +68,33 @@ export class Logging {
     return Promise.resolve(this.history.map((entry) => ({ ...entry })));
   }
 
+  files(): Promise<FileStat[]> {
+    if (this.invalid !== null) return Promise.reject(this.invalid);
+    return this.enqueue(async () => sortFiles(await this.backend.files()));
+  }
+
+  directory(): Promise<string> {
+    if (this.invalid !== null) return Promise.reject(this.invalid);
+    return this.enqueue(async () => {
+      if (this.backend.directory === undefined) throw loggingError("ERR_LOGGING_NOT_AVAILABLE");
+      return this.backend.directory();
+    });
+  }
+
+  legacyDirectory(): Promise<string | null> {
+    if (this.invalid !== null) return Promise.reject(this.invalid);
+    return this.enqueue(async () => (await this.backend.legacyDirectory?.()) ?? null);
+  }
+
+  read(name: string): Promise<string> {
+    if (this.invalid !== null) return Promise.reject(this.invalid);
+    if (!isSingleName(name)) return Promise.reject(loggingError("ERR_LOGGING_INVALID_ARGUMENT"));
+    return this.enqueue(async () => {
+      if (this.backend.read === undefined) throw loggingError("ERR_LOGGING_NOT_AVAILABLE");
+      return this.backend.read(name);
+    });
+  }
+
   clean(): Promise<void> {
     if (this.invalid !== null) return Promise.reject(this.invalid);
     return this.enqueue(async () => {
@@ -87,7 +114,7 @@ export class Logging {
       await this.backend.append(entry);
       this.history.push(entry);
       while (this.history.length > HISTORY_LIMIT) this.history.shift();
-      await this.enforceCaps();
+      await this.enforceCaps().catch(() => undefined);
     }, this.writeTimeoutMs);
   }
 
@@ -124,8 +151,7 @@ export class Logging {
 
   private async enforceCaps(): Promise<void> {
     if (this.maxTotalSizeBytes === undefined && this.maxAgeMs === undefined) return;
-    const files = await this.backend.files();
-    files.sort((a, b) => a.modifiedMs - b.modifiedMs || compareNames(a.name, b.name));
+    const files = sortFiles(await this.backend.files());
     let total = files.reduce((sum, file) => sum + file.size, 0);
     const doomed: string[] = [];
     for (const file of files) {
@@ -143,13 +169,6 @@ function compareNames(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function invalidOptions(options: LoggingOptions): LoggingError | null {
-  const numbers = [options.maxFileSizeBytes, options.maxTotalSizeBytes, options.writeTimeoutMs];
-  if (numbers.some((value) => value !== undefined && !(value > 0))) {
-    return loggingError("ERR_LOGGING_INVALID_ARGUMENT");
-  }
-  if ((options.fileBaseName ?? "log").trim() === "") {
-    return loggingError("ERR_LOGGING_INVALID_ARGUMENT");
-  }
-  return null;
+function sortFiles(files: FileStat[]): FileStat[] {
+  return [...files].sort((a, b) => a.modifiedMs - b.modifiedMs || compareNames(a.name, b.name));
 }

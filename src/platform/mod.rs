@@ -2,36 +2,70 @@
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(not(any(
+#[cfg(any(
     target_vendor = "apple",
     target_os = "android",
     target_os = "linux",
-    target_os = "windows",
-    target_arch = "wasm32"
-)))]
-mod unsupported;
+    target_os = "windows"
+))]
+mod files;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows"
+))]
+mod sink;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows"
+))]
+mod worker;
 
-use std::{future::ready, sync::Arc};
+use std::sync::Arc;
 
-use crate::{
-    backend::{Backend, BackendFuture, FileStat},
-    error::{ErrorKind, LoggingError},
-    logging::LogEntry,
-    options::LoggingOptions,
-};
+use crate::{backend::Backend, error::LoggingError, options::LoggingOptions};
 
 #[cfg(target_os = "android")]
-use android::NativeBackend;
+use android as system;
 #[cfg(target_vendor = "apple")]
-use apple::NativeBackend;
+use apple as system;
 #[cfg(target_os = "linux")]
-use linux::NativeBackend;
+use linux as system;
+#[cfg(target_os = "windows")]
+use windows as system;
+
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows"
+))]
+use sink::NativeBackend;
+#[cfg(target_arch = "wasm32")]
+use web::NativeBackend;
+
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows",
+    target_arch = "wasm32"
+))]
+pub(crate) async fn default_backend(
+    options: &LoggingOptions,
+) -> Result<Arc<dyn Backend>, LoggingError> {
+    Ok(Arc::new(NativeBackend::open(options).await?))
+}
+
 #[cfg(not(any(
     target_vendor = "apple",
     target_os = "android",
@@ -39,104 +73,81 @@ use linux::NativeBackend;
     target_os = "windows",
     target_arch = "wasm32"
 )))]
-use unsupported::NativeBackend;
-#[cfg(target_arch = "wasm32")]
-use web::NativeBackend;
-#[cfg(target_os = "windows")]
-use windows::NativeBackend;
-
-pub(crate) fn default_backend(options: &LoggingOptions) -> Result<Arc<dyn Backend>, LoggingError> {
-    Ok(Arc::new(NativeBackend::new(options)?))
+pub(crate) async fn default_backend(
+    _options: &LoggingOptions,
+) -> Result<Arc<dyn Backend>, LoggingError> {
+    Err(LoggingError::new(crate::error::ErrorKind::NotAvailable))
 }
 
-#[cfg_attr(
-    any(
-        target_vendor = "apple",
-        target_os = "android",
-        target_os = "linux",
-        target_os = "windows"
-    ),
-    allow(dead_code)
-)]
-pub(crate) struct NoFileSink;
-
-#[cfg_attr(
-    any(
-        target_vendor = "apple",
-        target_os = "android",
-        target_os = "linux",
-        target_os = "windows"
-    ),
-    allow(dead_code)
-)]
-impl NoFileSink {
-    pub(crate) fn new(_options: &LoggingOptions) -> Result<Self, LoggingError> {
-        Ok(Self)
-    }
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows"
+))]
+pub(crate) fn fallback_directory() -> Option<std::path::PathBuf> {
+    system::fallback_directory(&program_name())
 }
 
-impl Backend for NoFileSink {
-    fn append(&self, _entry: &LogEntry) -> BackendFuture<'_, Result<(), LoggingError>> {
-        unavailable()
-    }
-
-    fn flush(&self) -> BackendFuture<'_, Result<(), LoggingError>> {
-        unavailable()
-    }
-
-    fn remove_all(&self, _names: &[String]) -> BackendFuture<'_, Result<(), LoggingError>> {
-        unavailable()
-    }
-
-    fn files(&self) -> BackendFuture<'_, Result<Vec<FileStat>, LoggingError>> {
-        unavailable()
-    }
+#[cfg(not(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows",
+    target_arch = "wasm32"
+)))]
+pub(crate) fn fallback_directory() -> Option<std::path::PathBuf> {
+    None
 }
 
-#[cfg_attr(
-    any(
-        target_vendor = "apple",
-        target_os = "android",
-        target_os = "linux",
-        target_os = "windows"
-    ),
-    allow(dead_code)
-)]
-fn unavailable<T: Send + 'static>() -> BackendFuture<'static, Result<T, LoggingError>> {
-    Box::pin(ready(Err(LoggingError::new(ErrorKind::NotAvailable))))
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows"
+))]
+fn program_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.file_stem()?.to_str().map(str::to_owned))
+        .filter(|name| crate::naming::is_single_name(name))
+        .unwrap_or_else(|| "app".to_owned())
 }
 
-#[cfg(test)]
+#[cfg(any(target_vendor = "apple", target_os = "android"))]
+fn chunks(mut text: &str, limit: usize) -> impl Iterator<Item = &str> {
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let end = if text.len() <= limit {
+            done = true;
+            text.len()
+        } else {
+            text.floor_char_boundary(limit)
+        };
+        let (part, rest) = text.split_at(end);
+        text = rest;
+        Some(part)
+    })
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "android"))]
+fn c_text(text: &str) -> std::ffi::CString {
+    std::ffi::CString::new(text.replace('\0', " ")).unwrap_or_default()
+}
+
+#[cfg(all(test, any(target_vendor = "apple", target_os = "android")))]
 mod tests {
     use super::*;
-    use crate::options::Level;
 
-    #[tokio::test]
-    async fn the_no_file_sink_answers_not_available_for_every_call() {
-        let sink = NoFileSink::new(&LoggingOptions::default()).unwrap();
-        let entry = LogEntry {
-            time_ms: 0,
-            level: Level::Debug,
-            message: String::new(),
-        };
-
-        let error = sink.append(&entry).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotAvailable);
-        assert_eq!(error.code(), "ERR_LOGGING_NOT_AVAILABLE");
-
-        let error = sink.flush().await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotAvailable);
-        assert_eq!(error.code(), "ERR_LOGGING_NOT_AVAILABLE");
-
-        let error = sink
-            .remove_all(&["log.2026-11-17".to_owned()])
-            .await
-            .unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotAvailable);
-        assert_eq!(error.code(), "ERR_LOGGING_NOT_AVAILABLE");
-
-        let error = sink.files().await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotAvailable);
-        assert_eq!(error.code(), "ERR_LOGGING_NOT_AVAILABLE");
+    #[test]
+    fn a_long_message_is_split_between_characters() {
+        let text = "é".repeat(10);
+        let parts: Vec<&str> = chunks(&text, 5).collect();
+        assert_eq!(parts.concat(), text);
+        assert!(parts.iter().all(|part| part.len() <= 5));
+        assert_eq!(chunks("", 5).collect::<Vec<_>>(), [""]);
     }
 }

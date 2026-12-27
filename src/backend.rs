@@ -1,6 +1,13 @@
-use std::{future::Future, pin::Pin, time::SystemTime};
+use std::{
+    future::{Future, ready},
+    pin::Pin,
+    time::SystemTime,
+};
 
-use crate::{error::LoggingError, logging::LogEntry};
+use crate::{
+    error::{ErrorKind, LoggingError},
+    logging::LogEntry,
+};
 
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -19,4 +26,16 @@ pub trait Backend: Send + Sync {
     fn remove_all(&self, names: &[String]) -> BackendFuture<'_, Result<(), LoggingError>>;
 
     fn files(&self) -> BackendFuture<'_, Result<Vec<FileStat>, LoggingError>>;
+
+    fn directory(&self) -> BackendFuture<'_, Result<String, LoggingError>> {
+        Box::pin(ready(Err(LoggingError::new(ErrorKind::NotAvailable))))
+    }
+
+    fn read(&self, _name: &str) -> BackendFuture<'_, Result<String, LoggingError>> {
+        Box::pin(ready(Err(LoggingError::new(ErrorKind::NotAvailable))))
+    }
+
+    fn legacy_directory(&self) -> BackendFuture<'_, Result<Option<String>, LoggingError>> {
+        Box::pin(ready(Ok(None)))
+    }
 }
