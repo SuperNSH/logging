@@ -21,11 +21,15 @@ while read -r binary; do
   xcrun simctl spawn "$udid" "$binary" < /dev/null
 done < "$binaries"
 
-(cd examples/tsx-app && nsh test --target ios tests/roundtrip.test.tsx)
-
 os_log=$(mktemp)
-xcrun simctl spawn "$udid" log show --last 30m --info --debug --style compact \
-  --predicate 'subsystem == "dev.supernsh.logging"' > "$os_log"
-grep 'nsh-logging-os-log-marker password=\[REDACTED\]' "$os_log"
-grep 'nsh-logging-app-marker password=\[REDACTED\]' "$os_log"
-! grep hunter2 "$os_log"
+took_the_line() {
+  xcrun simctl spawn "$udid" log show --last 15m --info --debug --style compact \
+    --predicate 'subsystem == "dev.supernsh.logging"' > "$os_log"
+  grep "$1 password=\\[REDACTED\\]" "$os_log"
+  if grep hunter2 "$os_log"; then exit 1; fi
+}
+took_the_line nsh-logging-os-log-marker
+
+# why: macOS has no timeout command, and a stuck simulator would hold the runner for hours.
+(cd examples/tsx-app && perl -e 'alarm shift; exec @ARGV' 2700 nsh test -v --target ios --device "$udid" tests/roundtrip.test.tsx)
+took_the_line nsh-logging-app-marker
