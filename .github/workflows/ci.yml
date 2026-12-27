@@ -74,6 +74,12 @@ jobs:
       - run: cargo clippy -p nsh-logging --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test -p nsh-logging --all-features --no-fail-fast
+      - name: A really full disk
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          mkdir "$RUNNER_TEMP/full"
+          sudo mount -t tmpfs -o "size=64k,uid=$(id -u),gid=$(id -g)" tmpfs "$RUNNER_TEMP/full"
+          NSH_LOGGING_FULL_DISK="$RUNNER_TEMP/full" cargo test -p nsh-logging --test regressions full_disk -- --ignored
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
