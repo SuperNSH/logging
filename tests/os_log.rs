@@ -103,7 +103,7 @@ mod debug_output {
             }
         }
 
-        pub fn next(&self) -> Option<String> {
+        pub fn line(&self) -> Option<String> {
             // SAFETY: the handles are open, and the view is BUFFER_BYTES long while self lives.
             unsafe {
                 SetEvent(self.ready);
@@ -134,7 +134,7 @@ mod debug_output {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 #[cfg(target_os = "windows")]
 async fn a_debugger_sees_the_redacted_line() {
     let (logger, _directory) = logger("debugger").await;
@@ -142,7 +142,7 @@ async fn a_debugger_sees_the_redacted_line() {
     let heard = std::thread::spawn(move || {
         let listener = debug_output::Listener::new();
         started.send(()).unwrap();
-        while let Some(line) = listener.next() {
+        while let Some(line) = listener.line() {
             if line.contains("debugger-only") {
                 return Some(line);
             }

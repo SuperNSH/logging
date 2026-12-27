@@ -17,7 +17,7 @@ done < "$binaries"
 os_log=$(mktemp)
 adb logcat -d > "$os_log"
 grep 'nsh-logging-os-log-marker password=\[REDACTED\]' "$os_log"
-! grep 'nsh-logging-os-log-marker password=hunter2' "$os_log"
+if grep 'nsh-logging-os-log-marker password=hunter2' "$os_log"; then exit 1; fi
 
 adb logcat -c
 (cd examples/tsx-app && nsh test --target android tests/roundtrip.test.tsx)

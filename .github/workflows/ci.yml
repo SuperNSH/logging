@@ -72,7 +72,9 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: cargo clippy -p nsh-logging --all-targets --all-features -- -D warnings
+      # why: free runners are scarce, so one run reports the lint and the test failures together.
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test -p nsh-logging --all-features --no-fail-fast
       - name: The system log took the redacted line
         if: runner.os == 'Linux' && !cancelled()
@@ -94,13 +96,14 @@ jobs:
           sudo mount -t tmpfs -o "size=64k,uid=$(id -u),gid=$(id -g)" tmpfs "$RUNNER_TEMP/full"
           NSH_LOGGING_FULL_DISK="$RUNNER_TEMP/full" cargo test -p nsh-logging --test regressions full_disk -- --ignored
       - name: The Rust example, checked and tested
+        if: ${{ !cancelled() }}
         working-directory: examples/rust-app
         run: |
           cargo clippy --all-targets -- -D warnings
           cargo test
       # why: free Macs are scarce, so iOS shares this job instead of waiting for two more.
       - name: Check for iOS
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: cargo clippy -p nsh-logging --target aarch64-apple-ios --target aarch64-apple-ios-sim --all-targets --all-features -- -D warnings
       - name: Install NSH
         if: runner.os == 'macOS' && !cancelled()
