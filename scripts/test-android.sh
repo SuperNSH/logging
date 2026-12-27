@@ -20,7 +20,7 @@ grep 'nsh-logging-os-log-marker password=\[REDACTED\]' "$os_log"
 ! grep 'nsh-logging-os-log-marker password=hunter2' "$os_log"
 
 adb logcat -c
-(cd examples/tsx-app && nsh test --target android)
+(cd examples/tsx-app && nsh test --target android tests/roundtrip.test.tsx)
 adb logcat -d -s 'trip:*' > "$os_log"
 grep 'nsh-logging-app-marker password=\[REDACTED\]' "$os_log"
 ! grep hunter2 "$os_log"

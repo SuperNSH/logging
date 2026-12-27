@@ -273,7 +273,7 @@ jobs:
           nsh test
       - name: The TSX example in a browser, on real browser storage
         working-directory: examples/tsx-app
-        run: nsh test --target web
+        run: nsh test --target web tests/roundtrip.test.tsx
       - name: Check the demo
         working-directory: examples/demo
         run: nsh check

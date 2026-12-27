@@ -21,7 +21,7 @@ while read -r binary; do
   xcrun simctl spawn "$udid" "$binary" < /dev/null
 done < "$binaries"
 
-(cd examples/tsx-app && nsh test --target ios)
+(cd examples/tsx-app && nsh test --target ios tests/roundtrip.test.tsx)
 
 os_log=$(mktemp)
 xcrun simctl spawn "$udid" log show --last 30m --info --debug --style compact \

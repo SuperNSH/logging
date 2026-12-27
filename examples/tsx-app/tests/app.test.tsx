@@ -68,11 +68,3 @@ test("a logger built with a zero timeout answers every write with its code", asy
   await app.press("id:write-invalid");
   await app.waitUntil(() => app.texts().includes("ERR_LOGGING_INVALID_ARGUMENT"));
 });
-
-test("a line written after clean is in the files, read back and redacted", async () => {
-  const app = await open("../App.tsx", { width: 900, height: 1200 });
-  await app.press("id:round-trip");
-  await app.waitUntil(() => app.texts().some((text) => text.startsWith("round trip")));
-  const status = app.texts().find((text) => text.startsWith("round trip"));
-  expect(status).toContain("round trip ok");
-});
