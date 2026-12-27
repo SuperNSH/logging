@@ -9,6 +9,7 @@ const invalid = new Logging({ backend: memoryBackend(), writeTimeoutMs: 0 });
 
 const entries = signal<LogEntry[]>([]);
 const filterStatus = signal("nothing written yet");
+const tripStatus = signal("not run yet");
 const fileStatus = signal("nothing written yet");
 const invalidStatus = signal("nothing written yet");
 
@@ -56,6 +57,24 @@ async function flushFiles(): Promise<void> {
     fileStatus.set("the files are flushed");
   } catch (error) {
     fileStatus.set(codeOf(error));
+  }
+}
+
+async function roundTrip(): Promise<void> {
+  try {
+    const trip = new Logging({ fileBaseName: "trip", osLog: true });
+    await trip.clean();
+    await trip.info("before the clean");
+    await trip.clean();
+    await trip.error("nsh-logging-app-marker password=hunter2");
+    await trip.flush();
+    const stored = await trip.files();
+    const text = (await Promise.all(stored.map((file) => trip.read(file.name)))).join("");
+    const kept = text.includes("nsh-logging-app-marker password=[REDACTED]") && !text.includes("before the clean");
+    const directory = await trip.directory();
+    tripStatus.set(stored.length === 1 && kept ? `round trip ok in ${directory}` : `round trip failed: ${stored.length} files`);
+  } catch (error) {
+    tripStatus.set(`round trip failed: ${codeOf(error)}`);
   }
 }
 
@@ -135,6 +154,12 @@ function App() {
           </Text>
         </View>
         <Text testID="file-status" class="text-muted-foreground">{fileStatus()}</Text>
+        <View class="flex-row gap-2">
+          <Text testID="round-trip" role="button" onPress={roundTrip} class="rounded-(--radius) bg-muted px-3 py-2 text-foreground">
+            write, clean, write, read
+          </Text>
+        </View>
+        <Text testID="trip-status" class="text-muted-foreground">{tripStatus()}</Text>
       </View>
 
       <View class="gap-2">

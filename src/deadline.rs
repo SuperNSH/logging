@@ -74,7 +74,8 @@ mod clock {
 
     const FAR: Duration = Duration::from_secs(60 * 60 * 24 * 365);
 
-    type Alarm = (Instant, Weak<std::sync::Mutex<Option<std::task::Waker>>>);
+    type Sleeper = Weak<std::sync::Mutex<Option<std::task::Waker>>>;
+    type Alarm = (Instant, Sleeper);
 
     pub(super) fn reached(at: Instant) -> bool {
         Instant::now() >= at
@@ -99,7 +100,7 @@ mod clock {
     }
 
     fn run(receiver: &mpsc::Receiver<Alarm>) {
-        let mut alarms = BTreeMap::new();
+        let mut alarms: BTreeMap<(Instant, u64), Sleeper> = BTreeMap::new();
         let mut sequence = 0_u64;
         loop {
             let now = Instant::now();
@@ -108,8 +109,7 @@ mod clock {
                 if at > now {
                     break;
                 }
-                let slot: Weak<std::sync::Mutex<Option<std::task::Waker>>> = entry.remove();
-                if let Some(slot) = slot.upgrade() {
+                if let Some(slot) = entry.remove().upgrade() {
                     wake(&slot);
                 }
             }

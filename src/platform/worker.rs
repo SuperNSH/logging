@@ -93,10 +93,7 @@ impl<S> Drop for Worker<S> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        future::Future as _,
-        task::{Context, Poll, Waker},
-    };
+    use std::task::{Context, Poll, Waker};
 
     use super::*;
 
