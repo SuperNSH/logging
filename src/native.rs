@@ -1,9 +1,13 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, UNIX_EPOCH},
+};
 
 use nsh_core::prelude::*;
 
 use crate::{
     Logging, LoggingError,
+    backend::FileStat,
     error::ErrorKind,
     logging::LogEntry,
     options::{Level, LoggingOptions, Rotation},
@@ -20,6 +24,14 @@ pub struct NativeLoggingOptions {
     pub max_age_ms: Option<u64>,
     pub redact: Option<Vec<String>>,
     pub write_timeout_ms: Option<u64>,
+    pub os_log: Option<bool>,
+}
+
+#[derive(JsObject, Clone, Debug)]
+pub struct NativeFileStat {
+    pub name: String,
+    pub size: u64,
+    pub modified_ms: u64,
 }
 
 #[derive(JsObject, Clone, Debug)]
@@ -31,6 +43,7 @@ pub struct NativeLogEntry {
 
 struct InitState {
     options: NativeLoggingOptions,
+    defaults: LoggingOptions,
     logging: tokio::sync::Mutex<Option<Logging>>,
 }
 
@@ -45,6 +58,7 @@ impl NativeLogging {
         NativeLogging {
             state: Arc::new(InitState {
                 options: options.unwrap_or_default(),
+                defaults: LoggingOptions::default(),
                 logging: tokio::sync::Mutex::new(None),
             }),
         }
@@ -90,6 +104,48 @@ impl NativeLogging {
             .map_err(into_js)
     }
 
+    pub async fn append(
+        this: Instance<Self>,
+        time_ms: u64,
+        level: String,
+        message: String,
+    ) -> Result<(), JsError> {
+        let level = parse_level(&level).ok_or_else(|| {
+            invalid("level must be \"debug\", \"info\", \"warning\" or \"error\"")
+        })?;
+        let logging = ensure(&this).await?;
+        logging
+            .log_at(time_ms, &message, level)
+            .await
+            .map_err(into_js)
+    }
+
+    pub async fn files(this: Instance<Self>) -> Result<Vec<NativeFileStat>, JsError> {
+        let logging = ensure(&this).await?;
+        let files = logging.files().await.map_err(into_js)?;
+        Ok(files.into_iter().map(native_file).collect())
+    }
+
+    pub async fn remove_all(this: Instance<Self>, names: Vec<String>) -> Result<(), JsError> {
+        let logging = ensure(&this).await?;
+        logging.remove_all(&names).await.map_err(into_js)
+    }
+
+    pub async fn directory(this: Instance<Self>) -> Result<String, JsError> {
+        let logging = ensure(&this).await?;
+        logging.directory().await.map_err(into_js)
+    }
+
+    pub async fn legacy_directory(this: Instance<Self>) -> Result<Option<String>, JsError> {
+        let logging = ensure(&this).await?;
+        logging.legacy_directory().await.map_err(into_js)
+    }
+
+    pub async fn read(this: Instance<Self>, name: String) -> Result<String, JsError> {
+        let logging = ensure(&this).await?;
+        logging.read(&name).await.map_err(into_js)
+    }
+
     pub async fn logs(this: Instance<Self>) -> Result<Vec<NativeLogEntry>, JsError> {
         let logging = ensure(&this).await?;
         let entries = logging.logs().await.map_err(into_js)?;
@@ -119,7 +175,7 @@ async fn ensure(this: &Instance<NativeLogging>) -> Result<Logging, JsError> {
     if let Some(logging) = started.as_ref() {
         return Ok(logging.clone());
     }
-    let options = to_logging_options(state.options.clone())?;
+    let options = merge(state.options.clone(), state.defaults.clone())?;
     let logging = Logging::new(&options).await.map_err(into_js)?;
     *started = Some(logging.clone());
     Ok(logging)
@@ -161,8 +217,27 @@ fn native_entry(entry: LogEntry) -> NativeLogEntry {
     }
 }
 
+fn native_file(file: FileStat) -> NativeFileStat {
+    NativeFileStat {
+        name: file.name,
+        size: file.size,
+        modified_ms: file
+            .modified
+            .duration_since(UNIX_EPOCH)
+            .map(|passed| passed.as_millis() as u64)
+            .unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
 fn to_logging_options(options: NativeLoggingOptions) -> Result<LoggingOptions, JsError> {
-    let defaults = LoggingOptions::default();
+    merge(options, LoggingOptions::default())
+}
+
+fn merge(
+    options: NativeLoggingOptions,
+    defaults: LoggingOptions,
+) -> Result<LoggingOptions, JsError> {
     let level = match options.level.as_deref() {
         None => defaults.level,
         Some(name) => parse_level(name).ok_or_else(|| {
@@ -175,17 +250,24 @@ fn to_logging_options(options: NativeLoggingOptions) -> Result<LoggingOptions, J
             invalid("rotation must be \"never\", \"minutely\", \"hourly\" or \"daily\"")
         })?,
     };
-    Ok(LoggingOptions {
-        level,
-        directory: options.directory.unwrap_or(defaults.directory),
-        file_base_name: options.file_base_name.unwrap_or(defaults.file_base_name),
-        rotation,
-        max_file_size_bytes: options.max_file_size_bytes,
-        max_total_size_bytes: options.max_total_size_bytes,
-        max_age: options.max_age_ms.map(Duration::from_millis),
-        redact: options.redact.unwrap_or(defaults.redact),
-        write_timeout: options.write_timeout_ms.map(Duration::from_millis),
-    })
+    let mut merged = defaults;
+    merged.level = level;
+    merged.rotation = rotation;
+    if let Some(directory) = options.directory {
+        merged.directory = directory;
+    }
+    if let Some(name) = options.file_base_name {
+        merged.file_base_name = name;
+    }
+    if let Some(redact) = options.redact {
+        merged.redact = redact;
+    }
+    merged.max_file_size_bytes = options.max_file_size_bytes;
+    merged.max_total_size_bytes = options.max_total_size_bytes;
+    merged.max_age = options.max_age_ms.map(Duration::from_millis);
+    merged.write_timeout = options.write_timeout_ms.map(Duration::from_millis);
+    merged.os_log = options.os_log.unwrap_or(false);
+    Ok(merged)
 }
 
 #[cfg(test)]

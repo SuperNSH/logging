@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use crate::error::{ErrorKind, LoggingError};
+use crate::{
+    error::{ErrorKind, LoggingError},
+    naming,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Level {
@@ -52,13 +55,17 @@ pub struct LoggingOptions {
     pub max_age: Option<Duration>,
     pub redact: Vec<String>,
     pub write_timeout: Option<Duration>,
+    pub os_log: bool,
+    default_directory: String,
 }
 
 impl Default for LoggingOptions {
     fn default() -> Self {
+        let directory = default_directory();
         Self {
             level: Level::Debug,
-            directory: default_directory(),
+            default_directory: directory.clone(),
+            directory,
             file_base_name: "log".to_owned(),
             rotation: Rotation::Daily,
             max_file_size_bytes: None,
@@ -69,16 +76,24 @@ impl Default for LoggingOptions {
                 .map(|field| (*field).to_owned())
                 .collect(),
             write_timeout: None,
+            os_log: false,
         }
     }
 }
 
 impl LoggingOptions {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn uses_default_directory(&self) -> bool {
+        self.directory == self.default_directory
+    }
+
     pub(crate) fn validate(&self) -> Result<(), LoggingError> {
         if self.max_file_size_bytes == Some(0)
             || self.max_total_size_bytes == Some(0)
             || self.write_timeout == Some(Duration::ZERO)
+            || self.max_age == Some(Duration::ZERO)
             || self.file_base_name.trim().is_empty()
+            || !naming::is_single_name(&self.file_base_name)
         {
             return Err(LoggingError::new(ErrorKind::InvalidArgument));
         }
@@ -93,14 +108,15 @@ impl LoggingOptions {
 fn default_directory() -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        String::new()
+        "nsh-logging".to_owned()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::temp_dir()
-            .join("nsh-logging")
-            .to_string_lossy()
-            .into_owned()
+        nsh_core::data_dir()
+            .map(|data| data.join("logs"))
+            .or_else(crate::platform::fallback_directory)
+            .map(|directory| directory.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 }
 

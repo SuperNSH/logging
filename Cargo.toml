@@ -8,7 +8,7 @@ repository = "https://github.com/SuperNSH/logging"
 authors = ["hmziqrs"]
 readme = "README.md"
 keywords = ["nshm", "nsh", "logging", "logs", "rotation"]
-include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/build.rs", "/src/**", "/tsx/**"]
 
 [workspace]
 exclude = ["examples"]
@@ -23,12 +23,30 @@ nsh-core = "0.11.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tracing-appender = "0.2.5"
-
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 ndk-context = "0.1.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.106"
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4.79"
+web-sys = { version = "0.3.106", features = [
+    "Blob",
+    "DomException",
+    "File",
+    "FileSystemCreateWritableOptions",
+    "FileSystemDirectoryHandle",
+    "FileSystemFileHandle",
+    "FileSystemGetDirectoryOptions",
+    "FileSystemGetFileOptions",
+    "FileSystemWritableFileStream",
+    "StorageManager",
+    "WritableStream",
+] }
+
+[build-dependencies]
+cc = "1.2"
 
 [dev-dependencies]
 serde_json = "1.0.154"

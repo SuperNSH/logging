@@ -129,17 +129,10 @@ async fn the_real_size_cap_rolls_mid_interval() {
     options.max_file_size_bytes = Some(50);
     let logger = Logging::new(&options).await.unwrap();
 
-    #[cfg(target_vendor = "apple")]
     let expected: Vec<(&str, Vec<&str>)> = vec![
         ("log", vec!["m-01", "m-02"]),
         ("log.1", vec!["m-03", "m-04"]),
         ("log.2", vec!["m-05", "m-06"]),
-    ];
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let expected: Vec<(&str, Vec<&str>)> = vec![
-        ("log", vec!["m-07"]),
-        ("log.1", vec!["m-01", "m-02", "m-03"]),
-        ("log.2", vec!["m-04", "m-05", "m-06"]),
     ];
 
     let writes: usize = expected.iter().map(|(_, lines)| lines.len()).sum();
