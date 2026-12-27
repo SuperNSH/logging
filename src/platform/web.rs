@@ -1,8 +1,11 @@
 use std::time::{Duration, UNIX_EPOCH};
 
-use js_sys::{Array, Promise, Reflect};
+use js_sys::{Array, Function, Promise, Reflect};
 use tokio::sync::{mpsc, oneshot};
-use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
+use wasm_bindgen::{
+    JsCast, JsValue,
+    prelude::{Closure, wasm_bindgen},
+};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
     DomException, File, FileSystemCreateWritableOptions, FileSystemDirectoryHandle,
@@ -12,6 +15,7 @@ use web_sys::{
 
 use crate::{
     backend::{Backend, BackendFuture, FileStat},
+    deadline,
     error::{ErrorKind, LoggingError},
     logging::{LogEntry, format_line},
     naming,
@@ -19,6 +23,7 @@ use crate::{
 };
 
 const ROLL_LIMIT: u32 = 100_000;
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[wasm_bindgen]
 extern "C" {
@@ -46,6 +51,7 @@ enum Request {
 pub(super) struct NativeBackend {
     requests: mpsc::UnboundedSender<Request>,
     directory: String,
+    limit: Duration,
 }
 
 struct Store {
@@ -84,6 +90,7 @@ impl NativeBackend {
         let backend = Self {
             requests,
             directory,
+            limit: options.write_timeout.unwrap_or_default().max(IO_TIMEOUT),
         };
         backend.ask(Request::Open).await?;
         Ok(backend)
@@ -95,13 +102,17 @@ impl NativeBackend {
     ) -> BackendFuture<'static, Result<T, LoggingError>> {
         let (reply, answer) = oneshot::channel();
         let sent = self.requests.send(request(reply)).is_ok();
+        let limit = self.limit;
         Box::pin(async move {
             if !sent {
                 return Err(LoggingError::new(ErrorKind::Cancelled));
             }
-            answer
-                .await
-                .unwrap_or_else(|_| Err(LoggingError::new(ErrorKind::Cancelled)))
+            match deadline::within(limit, answer).await {
+                Some(answered) => {
+                    answered.unwrap_or_else(|_| Err(LoggingError::new(ErrorKind::Cancelled)))
+                }
+                None => Err(LoggingError::new(ErrorKind::Timeout)),
+            }
         })
     }
 }
@@ -136,6 +147,41 @@ impl Backend for NativeBackend {
     }
 }
 
+struct Held(Option<Function>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(release) = &self.0 {
+            let _ = Reflect::apply(release, &JsValue::NULL, &Array::new());
+        }
+    }
+}
+
+// why: a writable replaces the whole file when it closes, so writers in every tab take turns.
+async fn exclusive(name: &str) -> Held {
+    let locks = member(&member(&js_sys::global(), "navigator"), "locks");
+    let Ok(request) = member(&locks, "request").dyn_into::<Function>() else {
+        return Held(None);
+    };
+    let mut release = None;
+    let held = Promise::new(&mut |resolve, _| release = Some(resolve));
+    let granted = Promise::new(&mut |granted, reject| {
+        let held = JsValue::from(held.clone());
+        let callback = Closure::once_into_js(move |_: JsValue| {
+            let _ = Reflect::apply(&granted, &JsValue::NULL, &Array::new());
+            held
+        });
+        let arguments = Array::of2(&JsValue::from_str(name), &callback);
+        if let Err(error) = Reflect::apply(&request, &locks, &arguments) {
+            let _ = Reflect::apply(&reject, &JsValue::NULL, &Array::of1(&error));
+        }
+    });
+    match wait(granted).await {
+        Ok(_) => Held(release),
+        Err(_) => Held(None),
+    }
+}
+
 async fn serve(mut store: Store, mut queue: mpsc::UnboundedReceiver<Request>) {
     while let Some(request) = queue.recv().await {
         match request {
@@ -146,7 +192,10 @@ async fn serve(mut store: Store, mut queue: mpsc::UnboundedReceiver<Request>) {
                 if store.os_log {
                     console(&store.prefix, &entry);
                 }
-                if let Err(Err(error)) = reply.send(store.append(&entry).await) {
+                let held = exclusive(&store.lock_name()).await;
+                let written = store.append(&entry).await;
+                drop(held);
+                if let Err(Err(error)) = reply.send(written) {
                     store.lost = Some(error);
                 }
             }
@@ -154,7 +203,10 @@ async fn serve(mut store: Store, mut queue: mpsc::UnboundedReceiver<Request>) {
                 let _ = reply.send(store.lost.take().map_or(Ok(()), Err));
             }
             Request::Remove(names, reply) => {
-                let _ = reply.send(store.remove(&names).await);
+                let held = exclusive(&store.lock_name()).await;
+                let removed = store.remove(&names).await;
+                drop(held);
+                let _ = reply.send(removed);
             }
             Request::Files(reply) => {
                 let _ = reply.send(store.files().await);
@@ -217,6 +269,10 @@ async fn written_here(file: &File) -> Result<bool, LoggingError> {
 }
 
 impl Store {
+    fn lock_name(&self) -> String {
+        format!("nsh-logging:{}/{}", self.path.join("/"), self.prefix)
+    }
+
     async fn directory(&self) -> Result<FileSystemDirectoryHandle, LoggingError> {
         let storage = member(&member(&js_sys::global(), "navigator"), "storage");
         if !storage.is_object() || !member(&storage, "getDirectory").is_function() {
