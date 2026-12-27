@@ -1,0 +1,107 @@
+{
+  "$schema": "https://supernsh.dev/schemas/site-docs.v1.json",
+  "slug": "logging",
+  "name": "nsh-logging",
+  "shortName": "Logging",
+  "tagline": "Local log files with rotation, disk caps and redaction for Native Shell Rust and TSX apps.",
+  "surface": "Rust + TSX",
+  "install": {
+    "tsx": "nsh add nsh-logging",
+    "rust": "cargo add nsh-logging"
+  },
+  "targets": [
+    "macOS",
+    "iOS",
+    "Android",
+    "Windows",
+    "Linux"
+  ],
+  "features": [
+    {
+      "title": "Rotation and disk caps",
+      "body": "Roll by time or file size, and cap total size and age with the oldest files deleted first."
+    },
+    {
+      "title": "Redaction before writing",
+      "body": "Masks values after names such as token or password, email addresses and long mixed letter and digit words."
+    },
+    {
+      "title": "One answer per call",
+      "body": "A write resolves with success or a LoggingError with a stable ERR_LOGGING code."
+    },
+    {
+      "title": "Test doubles included",
+      "body": "TSX ships memoryBackend at nsh-logging/memory, and the crate exports FakeBackend."
+    }
+  ],
+  "examples": [
+    {
+      "label": "TSX",
+      "file": "snippets/hero.tsx",
+      "displayFile": "src/logging/checkout.ts",
+      "lang": "typescript"
+    },
+    {
+      "label": "Rust",
+      "file": "snippets/hero.rs",
+      "displayFile": "src/logging/checkout.rs",
+      "lang": "rust"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Getting Started",
+      "tab": "get-started",
+      "items": [
+        {
+          "slug": "overview",
+          "file": "overview.md",
+          "title": "Overview & Installation",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Guides",
+      "tab": "guides",
+      "items": [
+        {
+          "slug": "guides/files-and-rotation",
+          "file": "guides/files-and-rotation.md",
+          "title": "Files, Rotation & Redaction",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/testing",
+          "file": "guides/testing.md",
+          "title": "Testing",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "tab": "examples",
+      "items": [
+        {
+          "slug": "examples/basic",
+          "file": "examples/basic.md",
+          "title": "Basic Log Screen",
+          "lang": "tsx"
+        }
+      ]
+    },
+    {
+      "label": "API Reference",
+      "tab": "api",
+      "items": [
+        {
+          "slug": "api/rust-and-tsx",
+          "file": "api/rust-and-tsx.md",
+          "title": "Rust & TSX API",
+          "lang": "both"
+        }
+      ]
+    }
+  ]
+}
