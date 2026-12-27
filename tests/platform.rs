@@ -121,7 +121,6 @@ async fn dropping_the_logger_flushes_the_real_writer() {
 }
 
 #[tokio::test]
-#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "windows"))]
 async fn the_real_size_cap_rolls_mid_interval() {
     let directory = DirectoryGuard::new("size-rolls");
     let mut options = options(directory.path());
