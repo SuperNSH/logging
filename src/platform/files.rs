@@ -280,9 +280,12 @@ mod tests {
         }
 
         fn store(&self, rotation: Rotation, cap: Option<u64>, now: &Arc<AtomicU64>) -> FileStore {
-            let mut options = LoggingOptions::default();
-            options.rotation = rotation;
-            options.max_file_size_bytes = cap;
+            let options = LoggingOptions {
+                directory: self.0.to_string_lossy().into_owned(),
+                rotation,
+                max_file_size_bytes: cap,
+                ..LoggingOptions::default()
+            };
             let mut store = FileStore::open(self.0.clone(), &options).unwrap();
             let now = Arc::clone(now);
             store.clock = Box::new(move || UNIX_EPOCH + Duration::from_secs(now.load(SeqCst)));
