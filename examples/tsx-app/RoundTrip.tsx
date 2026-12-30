@@ -18,7 +18,35 @@ async function roundTrip(): Promise<void> {
     const both = [0, 1, 2, 3].every((n) => text.includes(`one-${n};`) && text.includes(`two-${n};`));
     const kept = both && text.includes("nsh-logging-app-marker password=[REDACTED]") && !text.includes("before the clean");
     const directory = await trip.directory();
-    status.set(stored.length === 1 && kept ? `round trip ok in ${directory}` : `round trip failed: ${stored.length} files`);
+    const rolling = new Logging({ fileBaseName: "roll", rotation: "never", maxFileSizeBytes: 40 });
+    await rolling.clean();
+    await rolling.info("roll-0-abcdefghijklmnopqrstuvwxyz012345");
+    await rolling.info("roll-1-abcdefghijklmnopqrstuvwxyz012345");
+    const rolled = await rolling.files();
+    const rolledText = (await Promise.all(rolled.map((file) => rolling.read(file.name)))).join("");
+    const rolledOk = rolled.length === 2 && rolledText.includes("roll-0-") && rolledText.includes("roll-1-");
+    const capped = new Logging({
+      fileBaseName: "capped",
+      rotation: "never",
+      maxFileSizeBytes: 40,
+      maxTotalSizeBytes: 80,
+    });
+    await capped.clean();
+    await capped.info("cap-0-abcdefghijklmnopqrstuvwxyz012345");
+    await capped.info("cap-1-abcdefghijklmnopqrstuvwxyz012345");
+    await capped.info("cap-2-abcdefghijklmnopqrstuvwxyz012345");
+    const cappedFiles = await capped.files();
+    const cappedText = (await Promise.all(cappedFiles.map((file) => capped.read(file.name)))).join("");
+    const cappedOk =
+      cappedFiles.length === 1 &&
+      cappedText.includes("cap-2-") &&
+      !cappedText.includes("cap-0-") &&
+      !cappedText.includes("cap-1-");
+    status.set(
+      stored.length === 1 && kept && rolledOk && cappedOk
+        ? `round trip ok in ${directory}`
+        : `round trip failed: ${stored.length} files, ${rolled.length} rolled, ${cappedFiles.length} capped`,
+    );
   } catch (error) {
     status.set(`round trip failed: ${error instanceof LoggingError ? error.code : String(error)}`);
   }

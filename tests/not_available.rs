@@ -34,7 +34,7 @@ fn unavailable<T: Send + 'static>() -> BackendFuture<'static, Result<T, LoggingE
 }
 
 #[tokio::test]
-async fn a_target_without_a_file_sink_reports_not_available() {
+async fn a_backend_that_answers_not_available_surfaces_its_code() {
     let logger = Logging::with_backend(NoFileSink, &options()).await.unwrap();
 
     let error = logger.info("nowhere to write").await.unwrap_err();

@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-test("a line written after clean is in the files, read back and redacted", async () => {
+test("files round-trip: clean, concurrent writers, rolls, caps and redaction", async () => {
   const app = await open("../RoundTrip.tsx");
   await app.press("id:round-trip");
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("round trip")));

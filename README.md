@@ -26,7 +26,7 @@ The TSX imports are `nsh-logging`, `nsh-logging/rust` and `nsh-logging/memory`.
 
 ## Try the demo
 
-The demo in `examples/demo` shows the surface end to end: a memory logger with the four levels, a redaction write, a thrown exception logged with its stack, a newest-first history and `clean`; a logger built at `warning` dropping a debug write; the Rust crate's file logger writing and flushing, with error codes surfaced where no file sink exists; and a logger built with a zero timeout whose every write answers `ERR_LOGGING_INVALID_ARGUMENT`. Open it on the web at https://supernsh.github.io/logging/ (the web has no file sink, so the file section answers `ERR_LOGGING_NOT_AVAILABLE` there), or download a build of the latest `master`:
+The demo in `examples/demo` shows the surface end to end: a memory logger with the four levels, a redaction write, a thrown exception logged with its stack, a newest-first history and `clean`; a logger built at `warning` dropping a debug write; the Rust crate's file logger writing and flushing through `std::fs` on native targets and OPFS in the browser, with errors surfaced as codes; and a logger built with a zero timeout whose every write answers `ERR_LOGGING_INVALID_ARGUMENT`. Open it on the web at https://supernsh.github.io/logging/ (the deployed build predates the OPFS file sink, so file writes there answer `ERR_LOGGING_NOT_AVAILABLE` until a newer `master` run deploys), or download a build of the latest `master`:
 
 | Platform | Download |
 |---|---|
@@ -110,13 +110,15 @@ const logger = new Logging({ backend: memoryBackend() });
 
 | Platform | File sink | Status |
 |---|---|---|
-| macOS, iOS | `std::fs` through `tracing-appender` | Builds in CI; the real file paths run on the macOS runner |
-| Windows | `std::fs`, with its own size roll | Builds and tests in CI |
-| Linux | `std::fs`, with its own size roll | Builds and tests in CI |
-| Android | `std::fs`, with its own size roll | Compile-checked only; CI has no device |
-| Web | none: `ERR_LOGGING_NOT_AVAILABLE` | Compile-checked only; the no-file sink's unit test runs on every desktop runner |
+| macOS, iOS | `std::fs` | Builds and tests in CI on macOS; no CI run has yet finished the iOS simulator tests, so iOS is unverified at runtime |
+| Windows | `std::fs` | Builds and tests in CI |
+| Linux | `std::fs` | Builds and tests in CI |
+| Android | `std::fs` | CI tests on API 30 and 34 emulators; API 34 failed in the latest run that finished it |
+| Web | Browser origin-private file system (OPFS) | Builds and runs the round-trip test in a headless browser in CI |
 
-`max_file_size_bytes` rolls differently by family: Apple and Android roll before the write that would outgrow the cap, while Linux and Windows rename the full file aside when a write finds it at the cap. Both rules are tested, and `tests/platform.rs` drives the real writers on each desktop runner.
+`max_file_size_bytes` rolls to the next numbered file (`prefix.N`, or `prefix.<date>.N` when rotating) before a write that would pass the cap. The first line in an empty file is always written, so a single line can exceed a very small cap. All targets use that rule, and `tests/platform.rs` drives the real writers on each desktop runner. `max_total_size_bytes` and `max_age` delete the oldest files first after each write.
+
+On the web the files live in the browser's origin-private file system at `opfs:/...`. `directory()` returns that label, not an OS path, and `legacyDirectory()` (`legacy_directory()` in Rust) is `null` (`None`). Each append opens the file with `createWritable({ keepExistingData: true })`, seeks, writes and closes; every append copies the current file, so web logs should stay small or capped. `flush()` only returns an error recorded by an earlier write and does not fsync. Cross-tab writes take a Web Lock when the browser has one. OPFS storage is best-effort: the browser can evict it, clearing site data deletes it, and it is not visible in the OS file manager. Writable OPFS files need Chrome/Edge 86+ (Chrome Android 109+), Firefox 111+ or Safari/iOS 26+; older Safari opens the logger but writes fail with `ERR_LOGGING_NOT_AVAILABLE`.
 
 ## Layout
 
@@ -133,18 +135,19 @@ const logger = new Logging({ backend: memoryBackend() });
 CI runs on every push to `master` and on pull requests:
 
 - **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
-- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-logging` and `examples/rust-app`. The tests write real files on each runner's own filesystem through the real `Logging::new`.
+- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-logging` and `examples/rust-app`. The tests write real files on each runner's own filesystem through the real `Logging::new`. The macOS and Windows runners also run `nsh test` for `examples/tsx-app`, and the macOS runner also has an iOS simulator step, which no run has finished yet.
+- **Android**: the Rust test binaries and the TSX round-trip app run on API 30 and 34 emulators.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all three exports.
 - **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target. The two iOS targets run in the macOS Rust job.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
+- **Web**: `nsh test --target web tests/roundtrip.test.tsx` runs the round-trip app in a headless Chromium-family browser on real OPFS storage.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 is installed with its official installer, `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The six that need no Mac are published first; the Apple ones follow.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/logging/.
 
 CI does **not**:
 
-- run the iOS or Android build on a device or an emulator: both targets are compile-checked, and the desktop runners run the same `std::fs` file code they run;
-- fill a runner's disk or refuse a directory's permissions: `ERR_LOGGING_DISK_FULL`, `ERR_LOGGING_PERMISSION_DENIED` and `ERR_LOGGING_NOT_FOUND` are scripted through `FakeBackend` and `memoryBackend`, with the `io::Error`-to-kind mapping proven by a unit test;
-- run the wasm binary: the web build is compile-checked, and its no-file answer is unit-tested on the desktop runners and shown in the web demo, but no headless browser drives it.
+- run on physical iOS or Android devices, or run the web tests in Safari or Firefox: CI is set up to use an iOS simulator, Android emulators and a headless Chromium-family browser;
+- fill a disk or deny file permissions on every platform: Linux CI fills a small file system and the Unix runners make a log file read-only; the other failure cases are scripted through `FakeBackend` and `memoryBackend`, with the `io::Error`-to-kind mapping proven by a unit test.
 
 ## Development
 

@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { Logging, loggingError, type LoggingBackend } from "nsh-logging";
 
-test("a target without a file sink rejects with the not available code", async () => {
+test("a backend that answers not available rejects with the code", async () => {
   const noSink: LoggingBackend = {
     append: () => Promise.reject(loggingError("ERR_LOGGING_NOT_AVAILABLE")),
     flush: () => Promise.reject(loggingError("ERR_LOGGING_NOT_AVAILABLE")),

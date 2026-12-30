@@ -49,17 +49,29 @@ The levels are `debug`, `info`, `warning` and `error`, and the default is `debug
 
 Without `directory`, the location depends on the platform. See the [overview](/logging/latest/docs/overview/). On macOS, iOS and Android a relative path is placed under the same app data folder. On Linux and Windows it is relative to the working directory.
 
+On the web, `directory` is a slash-separated path under the origin's OPFS root and the default is `nsh-logging`, reported as `opfs:/nsh-logging`. `legacyDirectory()` is `null` in TSX and `legacy_directory()` is `None` in Rust.
+
 ## Rotation and caps
 
-`rotation` is `never`, `minutely`, `hourly` or `daily` (the default).
+`rotation` is `never`, `minutely`, `hourly` or `daily` (the default). Time rotation names files `prefix.YYYY-MM-DD-HH-mm` and its shorter forms.
 
-- `maxFileSizeBytes` rolls to a new file in the middle of an interval. macOS, iOS and Android roll before a write that would pass the cap. Linux and Windows rename a file once it has reached the cap, so it can end slightly larger.
+- `maxFileSizeBytes` rolls to a new file in the middle of an interval, before a write that would pass the cap. The first line in an empty file is always written even if it is longer than the cap. Rolled files are numbered `prefix.1`, `prefix.2`, and so on (`prefix.<date>.1` when rotating). All platforms use this rule.
 - `maxTotalSizeBytes` and `maxAgeMs` delete the oldest files first. They run when the logger opens and after each write.
 - The total cap can delete the file being written. Keep it well above the size of one file.
 
 ## Flush
 
-A successful write means the line was handed to the background writer. Call `flush` before you rely on it being on disk.
+A successful write means the line reached the backend; call `flush` before you rely on it being on disk. On native targets `flush` syncs file data to the disk. On the web each write closes its writable file before resolving, but `flush` only returns an error recorded by an earlier write and does not fsync.
+
+## Web storage
+
+The web backend uses the browser's Origin Private File System through `navigator.storage.getDirectory()` and `FileSystemFileHandle.createWritable()`. OPFS and Web Locks need a secure context; they need no permission prompt or user gesture.
+
+- Logs are stored per origin, not as visible OS files. They persist across reloads but are best-effort: the browser can evict them under storage pressure, clearing site data deletes them, and private-browsing sessions usually drop them on exit. The library does not call `navigator.storage.persist()`; call it from your app if the log needs persistent-storage status.
+- Each append opens the current file with `keepExistingData: true`, seeks to the end, writes the line and closes it. Every append copies the current file, so keep web logs small or capped.
+- Cross-tab writes take a Web Lock around append and removal when `navigator.locks` exists. Reads and listings do not take the lock.
+- Writable OPFS files need Chrome/Edge 86+ (Chrome Android 109+), Firefox 111+ and Safari/iOS 26+. Safari 15.2 to 18.x opens the logger but the first append fails with `ERR_LOGGING_NOT_AVAILABLE`; browsers without `navigator.storage.getDirectory()` fail at open with the same code.
+- `writeTimeoutMs` (`write_timeout`) bounds each write as configured. Other calls, such as `flush`, `files` and `read`, wait at least 30 seconds.
 
 ## Redaction
 
@@ -77,10 +89,10 @@ Set `redact` to replace the list of field names. The two shape rules still apply
 
 | Code | Meaning |
 | --- | --- |
-| `ERR_LOGGING_NOT_AVAILABLE` | No file sink on this platform |
+| `ERR_LOGGING_NOT_AVAILABLE` | No file sink on this target, or the browser lacks OPFS writable files |
 | `ERR_LOGGING_INVALID_ARGUMENT` | A zero size cap or timeout, an empty name or directory, or an unknown level |
 | `ERR_LOGGING_TIMEOUT` | A write or flush did not finish in time, so the line may not be on disk |
-| `ERR_LOGGING_DISK_FULL` | The disk is full |
+| `ERR_LOGGING_DISK_FULL` | The disk or browser storage quota is full |
 | `ERR_LOGGING_PERMISSION_DENIED` | The directory is not writable |
 | `ERR_LOGGING_NOT_FOUND` | A file or directory is gone |
 | `ERR_LOGGING_BACKEND` | Any other failure of the file service |

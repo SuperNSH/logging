@@ -146,7 +146,7 @@ async fn the_real_size_cap_rolls_mid_interval() {
             .iter()
             .map(|(name, _)| (*name).to_owned())
             .collect::<Vec<_>>(),
-        "the rolled names follow the family rule"
+        "the rolled names follow the roll rule"
     );
     for (name, messages) in expected {
         assert_eq!(

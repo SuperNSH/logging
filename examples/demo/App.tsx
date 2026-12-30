@@ -125,7 +125,7 @@ function App() {
       </View>
 
       <View class="gap-2">
-        <Text class="text-foreground">A logger on the Rust crate's files; where no file sink exists it answers with a code.</Text>
+        <Text class="text-foreground">A logger on the Rust crate's files; a failure comes back as a code.</Text>
         <View class="flex-row gap-2">
           <Text testID="write-file" role="button" onPress={writeFile} class="rounded-(--radius) bg-muted px-3 py-2 text-foreground">
             write to the files
