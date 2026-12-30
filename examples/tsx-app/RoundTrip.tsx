@@ -20,11 +20,11 @@ async function roundTrip(): Promise<void> {
     const directory = await trip.directory();
     const rolling = new Logging({ fileBaseName: "roll", rotation: "never", maxFileSizeBytes: 40 });
     await rolling.clean();
-    await rolling.info("roll-0-abcdefghijklmnopqrstuvwxyz012345");
-    await rolling.info("roll-1-abcdefghijklmnopqrstuvwxyz012345");
+    await rolling.info("roll-0 abcdefghijklmnopqrstuvwxyz");
+    await rolling.info("roll-1 abcdefghijklmnopqrstuvwxyz");
     const rolled = await rolling.files();
     const rolledText = (await Promise.all(rolled.map((file) => rolling.read(file.name)))).join("");
-    const rolledOk = rolled.length === 2 && rolledText.includes("roll-0-") && rolledText.includes("roll-1-");
+    const rolledOk = rolled.length === 2 && rolledText.includes("roll-0 ") && rolledText.includes("roll-1 ");
     const capped = new Logging({
       fileBaseName: "capped",
       rotation: "never",
@@ -32,16 +32,16 @@ async function roundTrip(): Promise<void> {
       maxTotalSizeBytes: 80,
     });
     await capped.clean();
-    await capped.info("cap-0-abcdefghijklmnopqrstuvwxyz012345");
-    await capped.info("cap-1-abcdefghijklmnopqrstuvwxyz012345");
-    await capped.info("cap-2-abcdefghijklmnopqrstuvwxyz012345");
+    await capped.info("cap-0 abcdefghijklmnopqrstuvwxyz");
+    await capped.info("cap-1 abcdefghijklmnopqrstuvwxyz");
+    await capped.info("cap-2 abcdefghijklmnopqrstuvwxyz");
     const cappedFiles = await capped.files();
     const cappedText = (await Promise.all(cappedFiles.map((file) => capped.read(file.name)))).join("");
     const cappedOk =
       cappedFiles.length === 1 &&
-      cappedText.includes("cap-2-") &&
-      !cappedText.includes("cap-0-") &&
-      !cappedText.includes("cap-1-");
+      cappedText.includes("cap-2 ") &&
+      !cappedText.includes("cap-0 ") &&
+      !cappedText.includes("cap-1 ");
     status.set(
       stored.length === 1 && kept && rolledOk && cappedOk
         ? `round trip ok in ${directory}`
