@@ -13,6 +13,8 @@ Every mapped row below is implemented and proven by the CI jobs named in [goals.
 
 Ours is one API in two packages: the Rust crate `nsh-logging` (`Logging`, `LoggingOptions`, `LoggingError`, `Backend`, `FakeBackend`) and the TypeScript package `nsh-logging` (`Logging`, `LoggingOptions`, `LoggingError`, `memoryBackend`, `rustBackend`). TypeScript spells the same names in camelCase: `logException` for `log_exception`, `maxFileSizeBytes` for `max_file_size_bytes`.
 
+A console transport is not offered in either language; `os_log` (`osLog` in TSX) is an opt-in mirror, off by default, that sends the same redacted line to the platform system log or browser console without adding console formatting or configuration.
+
 ## Flutter `talker`
 
 ### The `Talker` class
@@ -44,7 +46,7 @@ Ours is one API in two packages: the Rust crate `nsh-logging` (`Logging`, `Loggi
 |---|---|---|
 | `enabled` | nothing: no on/off flag; the construction-time `level` decides what is recorded | not planned |
 | `useHistory` | nothing: writing is the library's whole job; there is no history-off switch | not planned |
-| `useConsoleLogs` | nothing: ours writes files; console output is the shell's job | not planned |
+| `useConsoleLogs` | nothing as a console transport: ours writes files, and the optional `os_log` mirror sends redacted lines to the platform log or browser console | not planned |
 | `maxHistoryItems` | no count option: the files are bounded by bytes and age (`max_file_size_bytes`, `max_total_size_bytes`, `max_age`), and the read-back keeps the last 1000 entries | adapted |
 | `titles` | nothing: entries carry a level and a message; there are no per-key titles | not planned |
 | `colors` | nothing: plain files, no pens | not planned |
@@ -76,7 +78,7 @@ Ours is one API in two packages: the Rust crate `nsh-logging` (`Logging`, `Loggi
 
 | `talker_logger` | Ours | Status |
 |---|---|---|
-| `TalkerLogger.log(msg, { level, pen })` and the level shortcuts `critical`/`error`/`warning`/`debug`/`verbose`/`info` | nothing: console output is not this library; ours writes files | not planned |
+| `TalkerLogger.log(msg, { level, pen })` and the level shortcuts `critical`/`error`/`warning`/`debug`/`verbose`/`info` | nothing: no console transport; ours writes files, and the optional `os_log` mirror uses the platform log or browser console | not planned |
 | `TalkerLoggerSettings.level` | `LoggingOptions.level`: the least severity recorded, set at construction rather than on a logger | adapted |
 | `TalkerLoggerSettings.colors` / `enableColors` | nothing: plain files | not planned |
 | `TalkerLoggerSettings.enable` | nothing: no runtime switch (see `enable()` / `disable()`) | not planned |
@@ -109,7 +111,7 @@ Ours is one API in two packages: the Rust crate `nsh-logging` (`Logging`, `Loggi
 | `formatFunc` | nothing: the line format is fixed by the writer | not planned |
 | `dateFormat` (`time` / `local` / `utc` / `iso` / function) | nothing: the timestamp format is fixed by the writer | not planned |
 | `printLevel` / `printDate` | nothing: the stored line format is not toggleable | not planned |
-| `fixedExtLvlLength` | nothing: console column alignment; ours has no console output | not planned |
+| `fixedExtLvlLength` | nothing: no console layout to align; the optional `os_log` mirror writes plain lines | not planned |
 | `enabled` | nothing: no runtime switch; `LoggingOptions.level` at construction decides what is recorded | not planned |
 | `enabledExtensions` | nothing: no extension or tag concept in the API | not planned |
 | `printFileLine` / `fileLineOffset` (shipped in the defaults object, absent from the config type) | nothing: no caller file or line capture | not planned |
@@ -131,7 +133,7 @@ Ours is one API in two packages: the Rust crate `nsh-logging` (`Logging`, `Loggi
 
 | `react-native-logs` | Ours | Status |
 |---|---|---|
-| `consoleTransport` (options `colors`, `extensionColors`, `consoleFunc`) | nothing: console output is the shell's job; ours writes files | not planned |
+| `consoleTransport` (options `colors`, `extensionColors`, `consoleFunc`) | nothing: no configurable console transport; ours writes files, and `os_log` optionally mirrors redacted lines to the platform log or browser console | not planned |
 | `mapConsoleTransport` (option `mapLevels`) | nothing: no console to map levels onto | not planned |
 | `fileAsyncTransport` | this is the crate's core: `directory`, `file_base_name` and `rotation` own the writing the reference delegates to an injected filesystem, and the size and age caps bound what it appends forever | adapted |
 | `fileAsyncTransport` option `FS` | nothing is injected: the crate writes its own files, and the TS side picks `memoryBackend` or `rustBackend` rather than passing an FS library | adapted |

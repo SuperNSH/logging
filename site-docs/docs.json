@@ -14,7 +14,8 @@
     "iOS",
     "Android",
     "Windows",
-    "Linux"
+    "Linux",
+    "Web"
   ],
   "features": [
     {
